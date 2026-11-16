@@ -54,13 +54,19 @@ func can_craft(inventory: InventoryComponent) -> bool:
 
 ## Return true if the entity has the required skill level.
 ## If no skill is required this always returns true.
-func meets_skill_requirement(skills: AttributesComponent) -> bool:
+func meets_skill_requirement(component: SKEntityComponent) -> bool:
 	if required_skill == &"" or required_skill_level <= 0:
 		return true
-	# AttributesComponent may store skills or use SkillsComponent; try a generic get.
-	if skills.has_method("get_attribute"):
-		return int(skills.call("get_attribute", required_skill)) >= required_skill_level
-	return true
+	if component == null:
+		return false
+	var level := 0
+	if component is SkillsComponent:
+		level = int((component as SkillsComponent).skills.get(required_skill, 0))
+	elif component is AttributesComponent:
+		level = int((component as AttributesComponent).attributes.get(required_skill, 0))
+	else:
+		return false
+	return level >= required_skill_level
 
 
 ## Return a human-readable string listing which ingredients are missing.

@@ -8,8 +8,9 @@ func get_type() -> String:
 	return "DefaultMovementModule"
 
 
-func _initialize() -> void:
-	_npc.puppet_request_move.connect(move.bind())
+func initialize() -> void:
+	if not _npc.puppet_request_move.is_connected(move):
+		_npc.puppet_request_move.connect(move)
 
 
 ## Pure steering math, extracted for tests: velocity toward a point at speed.

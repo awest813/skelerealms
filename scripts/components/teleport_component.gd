@@ -13,6 +13,9 @@ func teleport(world:String, position:Vector3) -> void:
 	if not parent_entity.has_component("PlayerComponent"):
 		parent_entity.world = world
 		parent_entity.position = position
+		var spawner := parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+		if spawner and is_instance_valid(spawner.puppet):
+			spawner.set_puppet_position(position)
 	teleporting.emit(world, position)
 
 

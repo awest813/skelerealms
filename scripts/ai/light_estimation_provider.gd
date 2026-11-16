@@ -11,8 +11,8 @@ var svpb: SubViewport
 ## Output appears to be vaguely logarithmic, but has been scaled to have 1 be roughly
 ## in direct sunlight.
 func get_light_level_for_point(point:Vector3) -> float:
-	# Move the octahedron to point
-	position = point
+	# Move the octahedron to the world-space point.
+	global_position = point
 	# reset location
 	await RenderingServer.frame_post_draw
 	# camera render both sides

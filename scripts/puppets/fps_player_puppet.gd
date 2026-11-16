@@ -94,6 +94,9 @@ var _is_sprinting: bool = false
 var _is_crouching: bool = false
 var _wiggle_index: float = 0.0
 var _camera_base_y: float = 0.0
+## Current crouch camera offset; headbob adds to this base instead of replacing it.
+var _crouch_offset: float = 0.0
+var _crouch_tween: Tween
 
 var _vitals: VitalsComponent
 var _entity: SKEntity
@@ -115,7 +118,8 @@ func _ready() -> void:
 	if _camera:
 		_camera_base_y = _camera.position.y
 
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Mouse capture is owned by GameInfo's skelerealms/capture_mouse_on_start
+	# setting; the puppet must not override projects that manage the cursor.
 
 	# Resolve the parent entity (puppet → PuppetSpawnerComponent → SKEntity).
 	var parent_component := get_parent()
@@ -186,19 +190,21 @@ func _set_crouch(crouching: bool) -> void:
 		_standing_collision.disabled = crouching
 	if _crouching_collision:
 		_crouching_collision.disabled = not crouching
-	if _camera:
-		var target_y := _camera_base_y - (crouch_depth if crouching else 0.0)
-		var tw := create_tween()
-		tw.tween_property(_camera, "position:y", target_y, 0.15)
+	var target_offset := -crouch_depth if crouching else 0.0
+	if is_instance_valid(_crouch_tween):
+		_crouch_tween.kill()
+	_crouch_tween = create_tween()
+	_crouch_tween.tween_property(self, "_crouch_offset", target_offset, 0.15)
 
 
 func _update_headbob(delta: float, direction: Vector3) -> void:
 	if not _camera:
 		return
+	var camera_base := _camera_base_y + _crouch_offset
 	if direction.is_zero_approx() or not is_on_floor():
-		# Smoothly return to base position when still or airborne.
+		# Smoothly return to the current (crouched or standing) base position.
 		var return_weight: float = clampf(lerp_speed * delta, 0.0, 1.0)
-		_camera.position.y = lerp(_camera.position.y, _camera_base_y, return_weight)
+		_camera.position.y = lerp(_camera.position.y, camera_base, return_weight)
 		_camera.position.x = lerp(_camera.position.x, 0.0, return_weight)
 		return
 
@@ -215,7 +221,7 @@ func _update_headbob(delta: float, direction: Vector3) -> void:
 		speed = headbob_walk_speed
 
 	_wiggle_index += delta * speed
-	_camera.position.y = _camera_base_y + sin(_wiggle_index) * intensity
+	_camera.position.y = camera_base + sin(_wiggle_index) * intensity
 	# Horizontal sway uses half the vertical frequency for a natural figure-8 motion.
 	_camera.position.x = sin(_wiggle_index * 0.5) * intensity
 
@@ -253,7 +259,7 @@ func _update_interaction_prompt() -> void:
 		_show_prompt("%s %s" % [ic.interact_verb, ic.interact_name], interact_action)
 		_set_crosshair(&"interactive")
 		if Input.is_action_just_pressed(interact_action):
-			ic.interact_by_player()
+			ic.interact(_entity.name if _entity else "")
 		return
 
 	_hide_prompt()

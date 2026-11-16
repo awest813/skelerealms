@@ -41,8 +41,14 @@ func get_puppeteer() -> PuppetSpawnerComponent:
 	return puppeteer
 
 
+var _authored_disabled:Dictionary[CollisionShape3D, bool] = {}
+
+
 func set_collision_state(n:Node, state:bool) -> void:
 	if n is CollisionShape3D and not n.get_parent() is HitDetector:
-		(n as CollisionShape3D).disabled = not state
+		var shape := n as CollisionShape3D
+		if not _authored_disabled.has(shape):
+			_authored_disabled[shape] = shape.disabled
+		shape.disabled = _authored_disabled[shape] if state else true
 	for c in n.get_children():
 		set_collision_state(c, state)

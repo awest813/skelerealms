@@ -29,11 +29,14 @@ func _roll() -> void:
 
 func spawn() -> void:
 	var t := resolve_templates()
-	if t == null:
+	if t == null or SKEntityManager.instance == null:
 		return
-	
-	spawn_tracker[generate_id()] = true
 	var e := SKEntityManager.instance.add_entity(t)
+	if e == null:
+		return
+	spawn_tracker[generate_id()] = true
+	e.world = str(GameInfo.world)
+	e.position = global_position
 	e.rotation = quaternion
 	if despawn_when_exit_scene:
 		e.left_scene.connect(func() -> void: SKEntityManager.instance.remove_entity(e.name))
@@ -53,10 +56,8 @@ func resolve_templates() -> PackedScene:
 	if templates.size() == 0:
 		push_warning("No templates to spawn from.")
 		return null
-	
-	while true:
-		for t in templates:
-			var res = t.resolve()
-			if res:
-				return t.template
+	for t in templates:
+		var res = t.resolve()
+		if res:
+			return t.template
 	return null

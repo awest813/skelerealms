@@ -20,8 +20,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
-	($"../TeleportComponent" as TeleportComponent).teleporting.connect(teleport.bind())
-	(parent_entity.get_component("DamageableComponent") as DamageableComponent).damaged.connect(on_damage.bind())
+	var teleport_component := parent_entity.get_node_or_null("TeleportComponent") as TeleportComponent
+	if teleport_component and not teleport_component.teleporting.is_connected(teleport):
+		teleport_component.teleporting.connect(teleport)
+	var damageable := parent_entity.get_node_or_null("DamageableComponent") as DamageableComponent
+	if damageable and not damageable.damaged.is_connected(on_damage):
+		damageable.damaged.connect(on_damage)
 
 
 func on_damage(info:DamageInfo) -> void:
@@ -64,8 +68,11 @@ func _process(_delta: float) -> void:
 	if GameInfo.is_loading:
 		return
 	parent_entity.world = str(GameInfo.world)
-	var puppet: Node3D = $"../PuppetSpawnerComponent".puppet as Node3D
+	var spawner := parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+	var puppet: Node3D = spawner.puppet as Node3D if spawner else null
 	if not is_instance_valid(puppet):
+		if GameInfo.world_origin == _connected_puppet:
+			GameInfo.world_origin = null
 		return
 	if puppet != _connected_puppet:
 		_connected_puppet = puppet
@@ -94,7 +101,9 @@ func teleport(world: String, pos: Vector3) -> void:
 func _finish_teleport() -> void:
 	parent_entity.world = _arrival_world
 	parent_entity.position = _arrival_position
-	($"../PuppetSpawnerComponent" as PuppetSpawnerComponent).set_puppet_position(_arrival_position)
+	var spawner := parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+	if spawner:
+		spawner.set_puppet_position(_arrival_position)
 	_disconnect_travel()
 
 func _cancel_teleport(_message: String) -> void:

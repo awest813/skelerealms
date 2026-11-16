@@ -27,6 +27,23 @@
 
 ### Fixed
 
+- Entity-ready lifecycle hooks now run after all authored components are ready
+  (poise, item interaction, spell targets and needs were previously never wired).
+- Non-unique saved entities rehydrate under their saved RefIDs; entity removal is
+  durable; `reset_data()` restores template state instead of re-running `_init()`.
+- Default AI modules initialize correctly; NPC combat targets and schedules are
+  maintained; perception visibility clears when a target leaves view.
+- Item containment is transactional across inventories; interaction no longer
+  emits false theft crimes; loot generation handles empty/null entries; `X-of`
+  loot cannot spin forever.
+- Hitboxes de-duplicate per entity across body regions; combatant resistances
+  survive JSON saves; vitals emit `dies` once at zero health.
+- Weapon auto-reload works for full-auto/burst; ballistics/energy damage is no
+  longer ignored by the default NPC damage module.
+- Status effects apply/remove and index tags correctly; message arguments are
+  spread into entity handlers; effects objects collect siblings.
+- Quest template parameters no longer mutate the registered template and survive
+  save/restore.
 - `ItemComponent.drop()` referenced a nonexistent `SKEntity.quaternion`.
 - A one-round burst could fire twice.
 - Re-linking a `WeaponController` left old reload connections active.
@@ -34,11 +51,16 @@
 - Legacy weapon-only reserve ammo was lost when the weapon was already equipped
   before restore.
 - Optional component lookups no longer spam warnings on component-light entities.
+- Navigation graphs release their RefCounted cycles; chunk updates are fenced by
+  generation; flight audio releases cleanly.
+- Player/FPS, spell, door, keypad, furniture, spawn-point, puppet and crafting
+  edge cases found by the full-framework audit.
 
 ### Verification
 
-- 552 tests / 1,980 assertions across 30 scripts, exit code 0, zero leaked
-  instances and zero retained resources (2026-11-15).
+- 584 tests / 2,071 assertions across 32 scripts, exit code 0, zero leaked
+  instances and zero retained resources across four consecutive runs.
+- Example smoke: 0 failures. Flight: 355/355 checks with zero leaks.
 
 ## 1.0
 

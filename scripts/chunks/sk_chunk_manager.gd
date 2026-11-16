@@ -56,10 +56,17 @@ var _preload_keys: Dictionary = {}
 var _loading_keys: Dictionary = {}
 ## Cancel tokens for in-flight loads, keyed by chunk key.
 var _cancel_tokens: Dictionary = {}
+## Increments on dispose/restart so in-flight loads from the previous stream
+## cannot mutate the new stream's active/mounted state.
+var _generation: int = 0
 
 
 func _ready() -> void:
 	_normalize_config()
+
+
+func _exit_tree() -> void:
+	dispose()
 
 
 ## Updates the chunk grid around [param world_position].
@@ -79,6 +86,7 @@ func update_multi(origins: Array[Vector3]) -> void:
 	if origins.is_empty():
 		_clear_origin_state()
 		return
+	var generation := _generation
 
 	var next_active_keys: Dictionary = {}
 	var next_preload_keys: Dictionary = {}
@@ -122,7 +130,9 @@ func update_multi(origins: Array[Vector3]) -> void:
 			(_chunks[key] as SKChunk).last_touched = Time.get_ticks_msec()
 
 	# Load any chunks that need data.
-	await _load_needed_chunks(all_preload_coords)
+	await _load_needed_chunks(all_preload_coords, generation)
+	if generation != _generation:
+		return
 
 	# Activate newly active chunks.
 	for key: String in next_active_keys:
@@ -148,6 +158,7 @@ func update_multi(origins: Array[Vector3]) -> void:
 
 ## Tears down all chunks — unmounts, unloads, and clears internal state.
 func dispose() -> void:
+	_generation += 1
 	# Cancel all in-flight loads.
 	for key: String in _cancel_tokens:
 		(_cancel_tokens[key] as SKCancelToken).cancel()
@@ -291,7 +302,7 @@ func _ensure_chunk(coords: Vector2i) -> SKChunk:
 	return chunk
 
 
-func _load_needed_chunks(coords_list: Array[Vector2i]) -> void:
+func _load_needed_chunks(coords_list: Array[Vector2i], generation: int) -> void:
 	var queue: Array[SKChunk] = []
 	for coords in coords_list:
 		var chunk: SKChunk = _chunks.get(SKChunkUtils.to_chunk_key(coords)) as SKChunk
@@ -305,7 +316,7 @@ func _load_needed_chunks(coords_list: Array[Vector2i]) -> void:
 	batch.remaining = worker_count
 	for i in worker_count:
 		# Callable dispatch starts each coroutine; the batch signal joins them.
-		_load_worker.call(queue, batch)
+		_load_worker.call(queue, batch, generation)
 	if batch.remaining > 0:
 		await batch.completed
 
@@ -315,17 +326,19 @@ class LoadBatch extends RefCounted:
 	var remaining: int
 
 
-func _load_worker(queue: Array[SKChunk], batch: LoadBatch) -> void:
-	while not queue.is_empty():
+func _load_worker(queue: Array[SKChunk], batch: LoadBatch, generation: int) -> void:
+	while not queue.is_empty() and generation == _generation:
 		var chunk: SKChunk = queue.pop_front()
 		if chunk:
-			await _load_chunk(chunk)
+			await _load_chunk(chunk, generation)
 	batch.remaining -= 1
 	if batch.remaining == 0:
 		batch.completed.emit()
 
 
-func _load_chunk(chunk: SKChunk) -> void:
+func _load_chunk(chunk: SKChunk, generation: int) -> void:
+	if generation != _generation:
+		return
 	if chunk.is_loaded or chunk.is_loading or _loading_keys.has(chunk.key):
 		return
 
@@ -343,6 +356,9 @@ func _load_chunk(chunk: SKChunk) -> void:
 
 	# Retry loop: attempt the load, backing off between failures.
 	while true:
+		if generation != _generation:
+			_finish_cancelled(chunk, token)
+			return
 		result = null
 		load_error = null
 
@@ -350,10 +366,8 @@ func _load_chunk(chunk: SKChunk) -> void:
 			# GDScript coroutines cannot catch errors from await, so we treat a
 			# null result after a non-cancelled load as an error heuristic.
 			result = await source.load_chunk(chunk.coords, token)
-			if token.is_cancelled:
-				chunk.is_loading = false
-				_loading_keys.erase(chunk.key)
-				_cancel_tokens.erase(chunk.key)
+			if token.is_cancelled or generation != _generation:
+				_finish_cancelled(chunk, token)
 				return
 			if result == null:
 				load_error = "load_chunk returned null for %s" % chunk.key
@@ -368,14 +382,16 @@ func _load_chunk(chunk: SKChunk) -> void:
 		if max_load_retries > 0 and attempts <= max_load_retries:
 			# Wait before retrying.
 			await Engine.get_main_loop().create_timer(retry_delay).timeout
-			if token.is_cancelled:
-				chunk.is_loading = false
-				_loading_keys.erase(chunk.key)
-				_cancel_tokens.erase(chunk.key)
+			if token.is_cancelled or generation != _generation:
+				_finish_cancelled(chunk, token)
 				return
 			_emit("load-retry", chunk)
 		else:
 			break  # retries disabled or exhausted
+
+	if generation != _generation:
+		_finish_cancelled(chunk, token)
+		return
 
 	if load_error != null:
 		chunk.error = load_error
@@ -394,6 +410,15 @@ func _load_chunk(chunk: SKChunk) -> void:
 	chunk.is_loading = false
 	_loading_keys.erase(chunk.key)
 	_cancel_tokens.erase(chunk.key)
+
+
+func _finish_cancelled(chunk: SKChunk, token: SKCancelToken) -> void:
+	chunk.is_loading = false
+	# Only clear shared state if this worker still owns the current token; a
+	# newer generation may already be loading the same key.
+	if _cancel_tokens.get(chunk.key) == token:
+		_loading_keys.erase(chunk.key)
+		_cancel_tokens.erase(chunk.key)
 
 
 func _mount_chunk(chunk: SKChunk) -> void:

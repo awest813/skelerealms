@@ -159,8 +159,8 @@ func resolve_resist_arrest() -> void:
 
 	var perp_entity := SKEntityManager.instance.get_entity(target)
 	if perp_entity:
-		# Trigger combat via the threat response system
-		_npc.in_combat = true
+		# Trigger combat via the shared NPC combat API
+		_npc.set_combat_target(perp_entity.name)
 		if _npc.goap_memory.has("enemies"):
 			if not _npc.goap_memory["enemies"].has(perp_entity.name):
 				_npc.goap_memory["enemies"].append(perp_entity.name)

@@ -6,4 +6,6 @@ extends SKLootTableItem
 
 
 func resolve() -> SKLootTable.LootTableResult:
+	if data == null:
+		return SKLootTable.LootTableResult.new()
 	return SKLootTable.LootTableResult.new([data], {})

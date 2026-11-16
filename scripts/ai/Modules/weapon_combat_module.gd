@@ -72,11 +72,16 @@ func add_suppression(amount: float) -> void:
 
 
 func _decide() -> void:
-	var target_ref := StringName(_npc._combat_target)
+	var target_ref := _npc.refresh_combat_target()
 	if target_ref == &"":
 		return
 	var target := SKEntityManager.instance.get_entity(target_ref) if SKEntityManager.instance else null
 	if not target:
+		_npc.end_combat()
+		return
+	var vitals := target.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
+		_npc.end_combat()
 		return
 	var dist := _npc.parent_entity.position.distance_to(target.position)
 	if dist > engage_range:

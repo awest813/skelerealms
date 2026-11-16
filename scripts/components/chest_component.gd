@@ -51,8 +51,11 @@ func reroll() -> void:
 	var res: Dictionary = loot_table.resolve()
 	
 	for id:PackedScene in res.items:
+		if id == null or SKEntityManager.instance == null:
+			continue
 		var e:SKEntity = SKEntityManager.instance.add_entity(id)
-		ic.add_to_inventory(e.name)
+		if e:
+			ic.add_to_inventory(e.name)
 	for id:StringName in res.entities:
 		ic.add_to_inventory(id)
 	ic.currencies = res.currencies

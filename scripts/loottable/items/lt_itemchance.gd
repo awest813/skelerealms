@@ -7,7 +7,9 @@ extends SKLootTableItem
 
 
 func resolve() -> SKLootTable.LootTableResult:
-	if randf() <= chance:
+	if item == null or chance <= 0.0:
+		return SKLootTable.LootTableResult.new()
+	if randf() < chance:
 		return SKLootTable.LootTableResult.new([item], {})
 	else:
 		return SKLootTable.LootTableResult.new()

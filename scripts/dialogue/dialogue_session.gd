@@ -63,6 +63,17 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 		result.current_node = null
 		return result
 
+	# A terminal node or a dead-end node with no choices is complete even
+	# without a choice press, otherwise the session stays active forever.
+	if node.terminal or node.choices.is_empty():
+		_completed = true
+		_current_node_id = &""
+		result.success = node.terminal
+		result.message = "Dialogue complete." if node.terminal else "Dialogue node has no choices."
+		result.is_complete = true
+		result.current_node = null
+		return result
+
 	# Find the choice
 	var choice: DialogueChoice = null
 	for c: DialogueChoice in node.choices:
@@ -99,7 +110,8 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 			use_effects = choice.fail_effects
 			target_id = choice.fail_next_node_id
 			if target_id.is_empty():
-				# Fizzle: stay on the current node, nothing applied.
+				# Fizzle: stay on the current node, but apply fail effects.
+				_apply_effect_list(use_effects)
 				result.success = false
 				result.message = "Persuasion failed."
 				result.is_complete = _completed

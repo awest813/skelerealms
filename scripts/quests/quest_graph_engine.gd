@@ -41,6 +41,8 @@ class QuestRuntimeState extends RefCounted:
 	var nodes: Dictionary = {}
 	## alias_id (StringName) -> filled entity ref-ID (StringName).
 	var alias_refs: Dictionary = {}
+	## Template parameter values used to resolve this quest instance.
+	var params: Dictionary = {}
 	## Current journal stage index, or -1 when stageless / not yet staged.
 	var current_stage: int = -1
 	## Journal entries in log order: [{stage: int, text: String}].
@@ -57,6 +59,7 @@ class QuestRuntimeState extends RefCounted:
 			"status": status,
 			"nodes": node_data,
 			"aliases": alias_data,
+			"params": params,
 			"current_stage": current_stage,
 			"journal": journal.duplicate(true),
 		}
@@ -68,6 +71,9 @@ class QuestRuntimeState extends RefCounted:
 			s.nodes[StringName(node_id)] = QuestNodeState.deserialize(data["nodes"][node_id])
 		for alias_id: String in data.get("aliases", {}):
 			s.alias_refs[StringName(alias_id)] = StringName(str(data["aliases"][alias_id]))
+		var saved_params = data.get("params", {})
+		if saved_params is Dictionary:
+			s.params = saved_params.duplicate()
 		s.current_stage = int(data.get("current_stage", -1))
 		s.journal = (data.get("journal", []) as Array).duplicate(true)
 		return s
@@ -120,6 +126,8 @@ class QuestValidationReport extends RefCounted:
 
 ## quest_id -> QuestDefinition
 var _definitions: Dictionary[StringName, QuestDefinition] = {}
+## quest_id -> pristine definition used to rebuild parameterized instances.
+var _definition_templates: Dictionary[StringName, QuestDefinition] = {}
 ## quest_id -> QuestRuntimeState
 var _states: Dictionary[StringName, QuestRuntimeState] = {}
 ## quest_id -> { node_id -> QuestNodeDefinition } — O(1) node lookup per quest.
@@ -140,11 +148,33 @@ var last_alias_error: String = ""
 # ── Public API ──────────────────────────────────────────────────────────────
 
 
-## Register a quest definition. Validates the definition and creates empty runtime state.
+## Register a quest definition. Validates the quest definition and creates empty runtime state.
 func register_quest(definition: QuestDefinition) -> void:
 	_validate_definition(definition)
-	_definitions[definition.id] = definition
+	_definition_templates[definition.id] = _clone_definition(definition)
+	_install_definition(definition)
 	_states[definition.id] = _create_empty_runtime_state(definition)
+
+
+## Deep-copy a quest definition, including its nested node/alias/stage
+## resources. Resource.duplicate(true) shares those nested Resources in Godot 4,
+## which would let parameter substitution mutate the registered template.
+func _clone_definition(definition: QuestDefinition) -> QuestDefinition:
+	var clone: QuestDefinition = definition.duplicate(true)
+	clone.nodes = []
+	for node: QuestNodeDefinition in definition.nodes:
+		clone.nodes.append(node.duplicate(true) as QuestNodeDefinition)
+	clone.aliases = []
+	for alias: QuestAlias in definition.aliases:
+		clone.aliases.append(alias.duplicate(true) as QuestAlias)
+	clone.stages = []
+	for stage: QuestStage in definition.stages:
+		clone.stages.append(stage.duplicate(true) as QuestStage)
+	return clone
+
+
+func _install_definition(definition: QuestDefinition) -> void:
+	_definitions[definition.id] = definition
 	# Build O(1) lookup structures
 	var node_map: Dictionary = {}
 	for node: QuestNodeDefinition in definition.nodes:
@@ -179,11 +209,19 @@ func activate_quest_with_params(quest_id: StringName, params: Dictionary = {}, c
 	if not fill_aliases(quest_id, context):
 		return false
 
-	# Merge defaults with caller overrides and apply to the definition
-	if not definition.parameters.is_empty() or not params.is_empty():
-		var merged := definition.parameters.duplicate()
-		merged.merge(params, true)
-		_apply_template_params(definition, merged)
+	# Rebuild a pristine definition for this activation. Mutating the registered
+# template would permanently bake one parameter set into the resource and break
+# later activations, saves and radiant instances.
+	var merged := definition.parameters.duplicate()
+	merged.merge(params, true)
+	var template: QuestDefinition = _definition_templates.get(quest_id)
+	if template:
+		var working: QuestDefinition = _clone_definition(template)
+		working.id = quest_id
+		_apply_template_params(working, merged)
+		_install_definition(working)
+		definition = working
+	state.params = merged
 
 	state.status = "active"
 	# Staged quests open their journal on the lowest stage.
@@ -615,7 +653,14 @@ func restore_snapshot(snapshot: Dictionary) -> void:
 		var sid := StringName(quest_id)
 		if not _definitions.has(sid):
 			continue
-		_states[sid] = QuestRuntimeState.deserialize(quests[quest_id])
+		var state := QuestRuntimeState.deserialize(quests[quest_id])
+		var template: QuestDefinition = _definition_templates.get(sid)
+		if template:
+			var working: QuestDefinition = _clone_definition(template)
+			working.id = sid
+			_apply_template_params(working, state.params)
+			_install_definition(working)
+		_states[sid] = state
 
 
 ## Validate the graph structure of a registered quest.
@@ -715,20 +760,23 @@ func get_registered_quest_ids() -> Array[StringName]:
 ## Used for failed radiant rollbacks and mod content removal.
 func unregister_quest(quest_id: StringName) -> void:
 	_definitions.erase(quest_id)
+	_definition_templates.erase(quest_id)
 	_states.erase(quest_id)
 	_node_maps.erase(quest_id)
 	_successor_maps.erase(quest_id)
 
 
-## Reset all runtime state while keeping definitions. Re-creates empty state for each quest.
+## Reset all runtime state while keeping definitions. Re-creates empty state from
+## the pristine templates so saved parameter values do not leak into the next run.
 func reset_all_state() -> void:
-	var defs := _definitions.duplicate()
+	var templates := _definition_templates.duplicate()
 	_definitions.clear()
+	_definition_templates.clear()
 	_states.clear()
 	_node_maps.clear()
 	_successor_maps.clear()
-	for quest_id: StringName in defs:
-		register_quest(defs[quest_id])
+	for quest_id: StringName in templates:
+		register_quest(templates[quest_id])
 
 
 # ── Private helpers ─────────────────────────────────────────────────────────

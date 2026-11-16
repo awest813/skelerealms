@@ -66,15 +66,20 @@ func _ready() -> void:
 		return
 	super._ready()
 	if parent_entity:
-			parent_entity.supress_spawning = in_inventory
-	psc = parent_entity.get_component("PuppetSpawnerComponent")
-	inv = parent_entity.get_component("InteractiveComponent")
+		parent_entity.supress_spawning = in_inventory
+	psc = parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+	inv = parent_entity.get_node_or_null("InteractiveComponent") as InteractiveComponent
 
 
 func _entity_ready() -> void:
-	inv.interacted.connect(interact.bind())
-	inv.translation_callback = get_translated_name.bind()
+	inv = parent_entity.get_node_or_null("InteractiveComponent") as InteractiveComponent
+	if inv:
+		if not inv.interacted.is_connected(interact):
+			inv.interacted.connect(interact)
+		inv.translation_callback = get_translated_name
 	_update_interact_verb()
+	if in_inventory and psc:
+		psc.despawn()
 
 
 ## Determine whether taking this item counts as theft for a given entity.
@@ -125,7 +130,10 @@ func _process(delta:float) -> void:
 	if Engine.is_editor_hint():
 		return
 	if in_inventory:
-		var container := SKEntityManager.instance.get_entity(contained_inventory)
+		# Read the manager's live table rather than get_entity(): get_entity()
+		# resets the container's stale timer, which would make any inventory
+		# owner immortal to stale-entity cleanup.
+		var container := SKEntityManager.instance.entities.get(contained_inventory) as SKEntity
 		if container:
 			parent_entity.position = container.position
 			parent_entity.world = container.world
@@ -139,6 +147,20 @@ func move_to_inventory(refID:StringName) -> void:
 	if not mgr:
 		push_error("ItemComponent: SKEntityManager not available; cannot move item '%s'." % parent_entity.name)
 		return
+
+	# drop if moved to inventory is empty
+	if refID == &"":
+		drop()
+		return
+
+	# Validate the destination before removing from the source.
+	var target := mgr.get_entity(refID)
+	var target_ic := target.get_component("InventoryComponent") as InventoryComponent if target else null
+	if not target_ic:
+		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
+		drop()
+		return
+
 	# remove from inventory if we are in one
 	if in_inventory:
 		var source := mgr.get_entity(contained_inventory)
@@ -146,18 +168,6 @@ func move_to_inventory(refID:StringName) -> void:
 		if source_ic:
 			source_ic.remove_from_inventory(parent_entity.name)
 
-	# drop if moved to inventory is empty
-	if refID == &"":
-		drop()
-		return
-
-	# validate the destination before committing
-	var target := mgr.get_entity(refID)
-	var target_ic := target.get_component("InventoryComponent") as InventoryComponent if target else null
-	if not target_ic:
-		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
-		drop()
-		return
 	if not target_ic.add_to_inventory(parent_entity.name):
 		push_warning("ItemComponent: inventory '%s' refused item '%s'; dropping instead." % [refID, parent_entity.name])
 		drop()
@@ -165,7 +175,7 @@ func move_to_inventory(refID:StringName) -> void:
 
 	contained_inventory = refID
 
-	if in_inventory and psc:
+	if psc:
 		psc.despawn()
 
 
@@ -187,7 +197,7 @@ func drop() -> void:
 			# construct raycast
 			var from = parent_entity.position + Vector3(0, 1.5, 0)
 			var to = parent_entity.position + Vector3(0, 1.5, 0) + (drop_forward * DROP_DISTANCE)
-			var query = PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, SkeleRealmsGlobal.get_child_rids(psc.unwrap().puppet))
+			var query = PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, SkeleRealmsGlobal.get_child_rids(psc.puppet))
 			await get_tree().physics_frame
 			var space = (psc.puppet as Node3D).get_world_3d().direct_space_state
 			var res = space.intersect_ray(query)
@@ -217,8 +227,15 @@ func drop() -> void:
 
 ## Interact with this item. Called from [InteractiveComponent].
 func interact(interacted_refID:StringName) -> void:
+	var was_contained := contained_inventory
 	move_to_inventory(interacted_refID)
-	if _is_theft_for(interacted_refID):
+	# Only report theft when the item actually ended up in the interactor's
+	# inventory. A refused destination drops it, which is not a theft.
+	if (
+		contained_inventory != was_contained
+		and contained_inventory == interacted_refID
+		and _is_theft_for(interacted_refID)
+	):
 		stolen = true
 		CrimeMaster.crime_committed.emit(
 			Crime.new(&"theft",
@@ -235,16 +252,15 @@ func allow() -> void:
 
 ## Whether it has a component type. [code]c[/code] is the name of the component type, like "HoldableDataComponent".
 func has_component(c:String) -> bool:
-	return get_children().any(func(x:ItemDataComponent): return x.get_type() == c)
+	return get_component(c) != null
 
 
 ## Gets the first component of a type. [code]c[/code] is the name of the component type, like "HoldableDataComponent".
 func get_component(c:String) -> ItemDataComponent:
-	var valid_components = get_children().filter(func(x:ItemDataComponent): return x.get_type() == c)
-	if valid_components.is_empty():
-		return null
-	else:
-		return valid_components[0]
+	for child in get_children():
+		if child is ItemDataComponent and (child as ItemDataComponent).get_type() == c:
+			return child as ItemDataComponent
+	return null
 
 
 func save() -> Dictionary:
@@ -254,6 +270,7 @@ func save() -> Dictionary:
 		"item_owner" = str(item_owner),
 		"stolen" = stolen,
 		"worth" = worth,
+		"durability" = durability,
 	}
 
 
@@ -270,6 +287,11 @@ func load_data(data:Dictionary) -> void:
 	var w = data.get("worth", null)
 	if w != null:
 		worth = int(w)
+	var d = data.get("durability", null)
+	if d != null:
+		durability = float(d)
+	if in_inventory and psc:
+		psc.despawn()
 	dirty = false
 
 

@@ -50,8 +50,10 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 		return false
 
 	# Skill check
-	var skills := crafter.get_component("AttributesComponent") as AttributesComponent
-	if skills and not recipe.meets_skill_requirement(skills):
+	var skill_component := crafter.get_node_or_null("SkillsComponent") as SKEntityComponent
+	if skill_component == null:
+		skill_component = crafter.get_node_or_null("AttributesComponent") as SKEntityComponent
+	if recipe.required_skill != &"" and not recipe.meets_skill_requirement(skill_component):
 		craft_failed.emit(recipe, &"skill_too_low", crafter)
 		_on_craft_fail(recipe, crafter)
 		return false
@@ -108,6 +110,12 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 		_on_craft_fail(recipe, crafter)
 		return false
 
+	# Consumed ingredients are gone, not merely detached. Leaving them in the
+	# manager would let them re-enter the scene and persist as orphan entities.
+	if SKEntityManager.instance:
+		for ref_id in consumed:
+			SKEntityManager.instance.remove_entity(StringName(ref_id))
+
 	craft_succeeded.emit(recipe, crafter)
 	_on_craft_success(recipe, crafter)
 	return true
@@ -116,11 +124,13 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 ## Return all recipes the crafter can currently make.
 func get_available_recipes(crafter: SKEntity) -> Array[SKRecipe]:
 	var inventory := crafter.get_component("InventoryComponent") as InventoryComponent
-	var skills := crafter.get_component("AttributesComponent") as AttributesComponent
+	var skill_component := crafter.get_node_or_null("SkillsComponent") as SKEntityComponent
+	if skill_component == null:
+		skill_component = crafter.get_node_or_null("AttributesComponent") as SKEntityComponent
 	var available: Array[SKRecipe] = []
 	for r in recipes:
 		if inventory and r.can_craft(inventory):
-			if skills and not r.meets_skill_requirement(skills):
+			if r.required_skill != &"" and not r.meets_skill_requirement(skill_component):
 				continue
 			available.append(r)
 	return available

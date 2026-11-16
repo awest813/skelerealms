@@ -23,15 +23,17 @@ var vitals_component:VitalsComponent
 signal damage_received
 
 
-func _initialize() -> void:
-	_npc.parent_entity.get_component("DamageableComponent").damaged.connect(func(info):
-		process_damage(info)
-	)
-	spell_component = _npc.parent_entity.get_component("SpellTargetComponent")
-	vitals_component = _npc.parent_entity.get_component("VitalsComponent")
+func initialize() -> void:
+	var damageable := _npc.parent_entity.get_node_or_null("DamageableComponent") as DamageableComponent
+	if damageable and not damageable.damaged.is_connected(process_damage):
+		damageable.damaged.connect(process_damage)
+	spell_component = _npc.parent_entity.get_node_or_null("SpellTargetComponent") as SpellTargetComponent
+	vitals_component = _npc.parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent
 
 
 func process_damage(info:DamageInfo) -> void:
+	if vitals_component == null:
+		return
 	# Damage effects
 	var accumulated_damage: float = 0.0
 	for effect in info.damage_effects:
@@ -61,6 +63,10 @@ func process_damage(info:DamageInfo) -> void:
 				vitals_component.change_moxie(-effect_amount * stamina_modifier)
 			&"will":
 				vitals_component.change_will(-effect_amount * will_modifier)
+			_:
+				# Unknown/genre-specific damage types (ballistic, laser, energy...)
+				# use full damage rather than being silently ignored.
+				accumulated_damage += effect_amount
 		
 		_npc.damaged_with_effect.emit(effect)
 	
@@ -80,8 +86,9 @@ func process_damage(info:DamageInfo) -> void:
 		)
 	
 	# Add magic effects
-	for eff in info.spell_effects:
-		spell_component.add_effect(eff)
+	if spell_component:
+		for eff in info.spell_effects:
+			spell_component.add_effect(eff)
 	
 	# Send damaging signal if we are hit by an entity
 	# Could also add behavior somewhere to avoid areas that cause damage. Looking at you, Lydia Skyrim.

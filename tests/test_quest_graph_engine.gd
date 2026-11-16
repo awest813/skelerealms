@@ -364,6 +364,32 @@ func test_activate_with_override_params() -> void:
 	assert_eq(str(resolved_def.nodes[0].target_id), "bear")
 
 
+func test_template_reactivation_uses_pristine_definition() -> void:
+	var engine := _make_engine_with(_make_template_quest())
+	engine.activate_quest_with_params(&"test_template", {"target": "bear"})
+	assert_eq(str(engine._definition_templates[&"test_template"].nodes[0].target_id), "{target}", "The pristine template must not be mutated.")
+	engine.reset_all_state()
+	engine.activate_quest_with_params(&"test_template", {"target": "wolf"})
+	var resolved_def: QuestDefinition = engine._definitions.get(&"test_template")
+	assert_eq(resolved_def.quest_name, "Hunt the wolf")
+	assert_eq(str(resolved_def.nodes[0].target_id), "wolf")
+
+
+func test_template_params_survive_snapshot_restore() -> void:
+	var engine := _make_engine_with(_make_template_quest())
+	engine.activate_quest_with_params(&"test_template", {"target": "bear"})
+	var snapshot := engine.get_snapshot()
+
+	var restored := _make_engine_with(_make_template_quest())
+	restored.restore_snapshot(snapshot)
+	var resolved_def: QuestDefinition = restored._definitions.get(&"test_template")
+	assert_eq(resolved_def.quest_name, "Hunt the bear")
+	assert_eq(str(resolved_def.nodes[0].target_id), "bear")
+	var results := restored.apply_event(QuestEvent.new("kill", &"bear", 3))
+	assert_eq(results.size(), 1)
+	assert_true(results[0].quest_completed, "Restored params must still match events.")
+
+
 func test_template_quest_events_match_resolved_target() -> void:
 	var engine := _make_engine_with(_make_template_quest())
 	engine.activate_quest(&"test_template")

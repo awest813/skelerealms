@@ -77,6 +77,16 @@ func _process(delta: float) -> void:
 	# Recoil recovery.
 	recoil_accumulated = maxf(recoil_accumulated - recoil_recovery_rate * delta, 0.0)
 
+	# Continuous fire modes never reach _release_shot() when empty because
+	# can_fire() is false, so trigger the auto-reload here as well.
+	if (
+		trigger_held
+		and auto_reload
+		and weapon_component.get_ready_ammo() == 0
+		and weapon_component._state == WeaponComponent.WeaponState.READY
+	):
+		weapon_component.start_reload()
+
 	# Continuous fire modes.
 	if trigger_held and (def.fire_mode == WeaponDefinition.FireMode.FULL_AUTO or def.fire_mode == WeaponDefinition.FireMode.BURST):
 		if weapon_component.can_fire():

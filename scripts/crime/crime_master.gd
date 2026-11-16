@@ -41,6 +41,7 @@ func punish_crimes(coven:StringName) -> void:
 		return
 	crimes[coven]["punished"].append_array(crimes[coven]["unpunished"])
 	crimes[coven]["unpunished"].clear()
+	crimes_against_covens_updated.emit([coven])
 
 
 ## Report a crime. The caller is also added as a witness.
@@ -67,9 +68,11 @@ func _process_crime_queue() -> void:
 			continue
 		var cc = victim_entity.get_component("CovensComponent")
 		if cc:
-			for coven in (cc as CovensComponent).covens:
-				## Skip if doesn't track crime
-				if not CovenSystem.get_coven(coven).track_crime:
+			var affected:Array[StringName] = []
+			for coven: StringName in (cc as CovensComponent).covens:
+				## Skip if the coven is not loaded or doesn't track crime
+				var coven_data := CovenSystem.get_coven(coven)
+				if not coven_data or not coven_data.track_crime:
 					continue
 
 				if crimes.has(coven):
@@ -79,7 +82,9 @@ func _process_crime_queue() -> void:
 						"punished" : [],
 						"unpunished" : [crime]
 					}
-			crimes_against_covens_updated.emit((cc as CovensComponent).covens)
+				affected.append(coven)
+			if not affected.is_empty():
+				crimes_against_covens_updated.emit(affected)
 	crime_queue.clear()
 
 
@@ -106,14 +111,46 @@ func bounty_for_coven(id:StringName, coven:StringName) -> int:
 
 
 func save() -> Dictionary:
+	var data := {}
+	for coven: StringName in crimes:
+		var entry: Dictionary = crimes[coven]
+		data[str(coven)] = {
+			"punished": (entry["punished"] as Array).map(func(c: Crime) -> Dictionary: return c.serialize()),
+			"unpunished": (entry["unpunished"] as Array).map(func(c: Crime) -> Dictionary: return c.serialize()),
+		}
 	return {
-		"crime" : crimes
+		"crime" : data
 	}
 
 
 func load_data(data:Dictionary) -> void:
-	crimes.assign(data.get("crime", {}))
+	crimes.clear()
+	var saved: Variant = data.get("crime", {})
+	if not saved is Dictionary:
+		return
+	for key: Variant in saved:
+		var coven := StringName(str(key))
+		var entry: Variant = saved[key]
+		if not entry is Dictionary:
+			continue
+		var punished: Array[Crime] = []
+		var unpunished: Array[Crime] = []
+		for raw: Variant in entry.get("punished", []):
+			if raw is Dictionary:
+				punished.append(Crime.deserialize(raw))
+		for raw: Variant in entry.get("unpunished", []):
+			if raw is Dictionary:
+				unpunished.append(Crime.deserialize(raw))
+		crimes[coven] = {
+			"punished": punished,
+			"unpunished": unpunished,
+		}
 
 
 func reset_data() -> void:
 	crimes = {}
+
+
+func _exit_tree() -> void:
+	crimes = {}
+	crime_queue.clear()

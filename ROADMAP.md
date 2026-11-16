@@ -11,9 +11,11 @@ This is the combined roadmap and framework-status document for Skelerealms.
   [`docs/architecture/api_stability.md`](docs/architecture/api_stability.md);
   Stable surfaces are semver commitments.
 - **Post-1.0 work:** Phase 12 complete - stability/correctness repairs, the
-  genre-agnostic weapon framework, teardown cleanup and a documentation overhaul.
-- **Verification:** 552 framework tests / 1,980 assertions passing, exit code 0,
-  zero leaked instances and zero retained resources (2026-11-15).
+  genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and
+  full-framework mechanic hardening.
+- **Verification:** 584 framework tests / 2,071 assertions passing, exit code 0,
+  zero leaked instances and zero retained resources (2026-11-15). The example
+  smoke test reports 0 failures; the flight suite reports 355/355 checks.
 - **Current focus:** game-integration hardening and additive framework work.
 
 ## Framework status
@@ -807,7 +809,7 @@ integration guide.
 - `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
   `damage_scale` (backward compatible).
 - **Verification** — 63 tests in `tests/test_weapons.gd`; full suite
-  **552 tests / 1,980 assertions passing**, exit code 0, zero leaks.
+  **584 tests / 2,071 assertions passing**, exit code 0, zero leaks.
 
 ### ~~12C  Teardown cleanup~~ ✅
 The suite is now **completely leak-free**: 0 retained resources (was 124) and 0
@@ -836,5 +838,25 @@ same component and controller.
   project paths, verification steps and troubleshooting.
 - Refreshed API stability tiers (including the post-1.0 weapon framework), combat
   and loot cross-links, the changelog and the docs home.
-- Current verification: **552 tests / 1,980 assertions**, exit code 0, zero leaks.
+- Current verification: **584 tests / 2,071 assertions**, exit code 0, zero leaks.
+
+### ~~12E  Full-framework mechanic hardening~~ ✅
+
+- Repaired entity lifecycle timing so authored/runtime components receive
+  `_entity_ready()` after construction; restored poise, item interaction, spell
+  target and needs wiring.
+- Fixed save/entity semantics: non-unique rehydration under saved RefIDs, durable
+  removal, real template reset, puppet pose restore, backup fallback and corrupt
+  primary recovery.
+- Hardened progression, crime, quest templates, NPC combat targets/schedules,
+  perception memory, damage types and status effects.
+- Fixed the granular-navigation RefCounted cycle leak and added path/nearest-node
+  tests; added chunk-generation fences and deterministic audio shutdown.
+- Fixed default AI module initialization, loot bounds/null entries, item
+  containment invariants, hitbox per-entity dedupe, crafting consumption/skills,
+  player/FPS guards, spell casting, doors/keypads, furniture occupancy and
+  interactive-object behavior.
+- Added `tests/test_hardening.gd` (21 tests) and `tests/test_granular_navigation.gd`
+  (9 tests). Full suite: **584 tests / 2,071 assertions**, 32 scripts, verified
+  across four consecutive runs with zero leaks; smoke 0 failures; flight 355/355.
 

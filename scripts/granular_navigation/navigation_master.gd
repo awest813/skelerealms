@@ -22,17 +22,56 @@ var _node_lookup:Dictionary[Variant, NavNode] = {}
 
 
 func _ready() -> void:
-	GameInfo.game_started.connect(load_all_networks.bind())
 	instance = self
+	GameInfo.game_started.connect(load_all_networks.bind())
 	add_to_group("savegame_other")
+	if GameInfo.is_game_started:
+		# Late registration (e.g. an autoload added after start_game) still loads
+		# existing networks instead of waiting for a signal that already fired.
+		load_all_networks()
+
+
+func _exit_tree() -> void:
+	if instance == self:
+		instance = null
+	clear_graph()
+
+
+## Release the navigation graph. NavNode/NavWorld are RefCounted and their
+## parent/child plus bidirectional connection references form cycles that Godot
+## cannot collect on its own, so teardown must break them explicitly.
+func clear_graph() -> void:
+	for world: NavWorld in worlds.values():
+		if world != null and world.root != null:
+			_clear_node(world.root)
+			world.root = null
+	worlds.clear()
+	_node_lookup.clear()
+	_pending_portal_edges.clear()
+
+
+func _clear_node(node: NavNode) -> void:
+	if node == null:
+		return
+	node.connections.clear()
+	node.parent_node = null
+	var left := node.left_child
+	var right := node.right_child
+	node.left_child = null
+	node.right_child = null
+	_clear_node(left)
+	_clear_node(right)
 
 
 func calculate_path(start:NavPoint, end:NavPoint) -> Array[NavPoint]:
 	var start_node:NavNode = nearest_point(start)
 	var end_node:NavNode = nearest_point(end)
+	if start_node == null or end_node == null:
+		# Unknown or empty world: no route rather than a null dereference.
+		return []
+	if start_node == end_node:
+		return [start_node.nav_point]
 	
-	# Binary min-heap for the open set, keyed by f_score.
-	# Each element is [f_value, NavNode].
 	var heap:Array = []
 	var in_open:Dictionary = {} # NavNode -> true
 	var closed_set:Dictionary = {} # NavNode -> true (replaces closed_list Array.has())
@@ -46,6 +85,8 @@ func calculate_path(start:NavPoint, end:NavPoint) -> Array[NavPoint]:
 	
 	while not heap.is_empty():
 		var current:NavNode = _heap_pop(heap)[1]
+		if current == end_node:
+			return _reconstruct_path(came_from, current)
 		in_open.erase(current)
 		
 		for c in current.connections:
@@ -59,10 +100,6 @@ func calculate_path(start:NavPoint, end:NavPoint) -> Array[NavPoint]:
 			if not g_score.has(c) or tentative_g < g_score[c]:
 				came_from[c] = current
 				g_score[c] = tentative_g
-				
-				# If connection is the end node, we found a path.
-				if c == end_node:
-					return _reconstruct_path(came_from, c)
 				
 				f_score[c] = _heuristic(c, end_node) + tentative_g
 				
@@ -134,8 +171,8 @@ func _heuristic(a: NavNode, end:NavNode) -> float:
 	if not a.world == end.world:
 		return 1000
 	else:
-		# use squared as a small optimization
-		return a.position.distance_squared_to(end.position)
+		# World-unit distance is admissible against edge costs in the same units.
+		return a.position.distance_to(end.position)
 
 
 ## Retry any portal connections that failed during initial load because the
@@ -207,7 +244,7 @@ func nearest_point(pt:NavPoint) -> NavNode:
 	while walking_node.parent_node is NavNode:
 		var p = walking_node.parent_node as NavNode
 		# Recursively search the other side of the splitting hyperplane if the distance between the query point and the splitting hyperplane is less than the distance between the query point and the closest node found so far
-		if abs(p.position[p.dimension] - pt.position[p.dimension]) < walking_node.position.distance_to(current_closest.position):
+		if abs(p.position[p.dimension] - pt.position[p.dimension]) < pt.position.distance_to(current_closest.position):
 			if p.left_child == walking_node and p.right_child:
 				current_closest = _walk_down(p.right_child, pt, current_closest)
 			elif p.right_child == walking_node and p.left_child:
@@ -330,14 +367,21 @@ func _load_from_networks(data:Dictionary) -> void:
 		portals.append_array(data[world].portals)
 		portal_edges.append_array(data[world].portal_edges)
 		
-		for point in data[world].points + data[world].portals:
+		for point in data[world].points:
 			var node = add_point(world, point.position)
 			added_nodes[point] = node
 			# Register in lookup table for connection persistence
 			_node_lookup[point] = node
 	# then go back and connect edges and portals, using the dictionary as a lookup
 	for edge in edges:
-		connect_nodes(added_nodes[edge.point_a], added_nodes[edge.point_b], edge.cost)
+		var a: NavNode = added_nodes.get(edge.point_a)
+		var b: NavNode = added_nodes.get(edge.point_b)
+		if a == null or b == null:
+			continue
+		if edge.bidirectional:
+			connect_nodes(a, b, edge.cost)
+		else:
+			a.connect_nodes(b, edge.cost)
 	for edge in portal_edges:
 		if added_nodes.has(edge.portal_from) and added_nodes.has(edge.portal_to):
 			connect_nodes(added_nodes[edge.portal_from], added_nodes[edge.portal_to], 0)
@@ -356,7 +400,7 @@ func _load_from_disk(path:String, networks:Dictionary, regex:RegEx) -> void:
 			if '.tres.remap' in file_name:
 				file_name = file_name.trim_suffix('.remap')
 			if dir.current_is_dir(): # if is directory, cache subdirectory
-				_load_from_disk(file_name, networks, regex)
+				_load_from_disk("%s/%s" % [path, file_name], networks, regex)
 			else: # if filename, cache filename
 				var result = regex.search(file_name)
 				if result:
@@ -366,6 +410,8 @@ func _load_from_disk(path:String, networks:Dictionary, regex:RegEx) -> void:
 
 
 func load_all_networks() -> void:
+	# A reload replaces the graph; keep old nodes from accumulating or leaking.
+	clear_graph()
 	var networks = {}
 	var path = ProjectSettings.get_setting("skelerealms/networks_path")
 	var regex = RegEx.new()

@@ -9,6 +9,8 @@ extends Node
 @onready var parent_entity:SKEntity = get_parent() as SKEntity
 ## Whether this component should be saved.
 var dirty:bool = false
+## Guards [method notify_entity_ready] against duplicate lifecycle calls.
+var _entity_ready_called:bool = false
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -24,6 +26,15 @@ func _ready() -> void:
 
 func _entity_ready() -> void:
 	pass
+
+
+## Run the entity-ready hook exactly once, after the entity and its siblings are
+## ready. [SKEntity] calls this for authored and runtime-added components.
+func notify_entity_ready() -> void:
+	if _entity_ready_called:
+		return
+	_entity_ready_called = true
+	_entity_ready()
 
 
 ## Called when the parent entity enters a scene. See [signal SKEntity.entered_scene].

@@ -27,16 +27,17 @@ var _terrabrush_nav_node: Node = null
 func _ready() -> void:
 	call_deferred("_actor_setup")
 	add_to_group("perception_target")
-	change_position.connect((get_parent().get_parent() as SKEntity)._on_set_position.bind())
-	puppeteer = $"../../".get_component("PuppetSpawnerComponent")
-	npc_component = $"../../".get_component("NPCComponent")
-	view_dir = $"../../".get_component("ViewDirectionComponent")
+	var owner_entity := get_parent().get_parent() as SKEntity
+	if owner_entity:
+		change_position.connect(owner_entity._on_set_position.bind())
+	puppeteer = get_node_or_null("../../PuppetSpawnerComponent") as PuppetSpawnerComponent
+	npc_component = get_node_or_null("../../NPCComponent") as NPCComponent
+	view_dir = get_node_or_null("../../ViewDirectionComponent") as ViewDirectionComponent
 	if npc_component:
-		puppeteer.printe("Connecting percieved event")
-		
+		if puppeteer:
+			puppeteer.printe("Connecting percieved event")
 		npc_component.entered_combat.connect(draw_weapons.bind())
 		npc_component.left_combat.connect(lower_weapons.bind())
-
 	else:
 		push_warning("NPC Puppet not a child of an entity with an NPCComponent. Perception turned off.")
 
@@ -81,7 +82,8 @@ func _on_terrabrush_nav_reload() -> void:
 
 
 func _exit_tree() -> void:
-	if _terrabrush_nav_node == null:
+	if not is_instance_valid(_terrabrush_nav_node):
+		_terrabrush_nav_node = null
 		return
 	var cb := Callable(self, "_on_terrabrush_nav_reload")
 	for sig in [&"terrain_loaded", &"TerrainLoaded"]:
@@ -94,15 +96,22 @@ func _exit_tree() -> void:
 func _actor_setup()  -> void:
 	# Wait for the first physics frame so the NavigationServer can sync.
 	await get_tree().physics_frame
-	_apply_world_navigation_map()
-	snap_to_navmesh() # snap to mesh
-	_connect_terrabrush_nav_reload()
+	if self._uses_navigation():
+		_apply_world_navigation_map()
+		snap_to_navmesh() # snap to mesh
+		_connect_terrabrush_nav_reload()
 	# Now that the navigation map is no longer empty, set the movement target.
 	set_movement_target(movement_target_position)
 
 
+## Whether this body participates in the navmesh stack. Flyers override this.
+func _uses_navigation() -> bool:
+	return true
+
+
 ## Set the target for the NPC.
 func set_movement_target(movement_target: Vector3) -> void:
+	movement_target_position = movement_target
 	navigation_agent.set_target_position(movement_target)
 
 
@@ -115,12 +124,15 @@ func continue_nav() -> void:
 
 
 func _physics_process(delta) -> void:
+	if npc_component == null or movement_paused:
+		return
 	npc_component.puppet_request_move.emit(self)
 
 
 func _process(delta) -> void:
 	change_position.emit(position)
-	view_dir.view_rot = rotation
+	if view_dir:
+		view_dir.view_rot = rotation
 
 
 func draw_weapons() -> void:

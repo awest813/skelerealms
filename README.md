@@ -153,7 +153,7 @@ godot --headless --verbose --path .local/example `
   -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
 ```
 
-Current verification (2026-11-15): **552 tests / 1,980 assertions across 30 test
+Current verification (2026-11-15): **584 tests / 2,071 assertions across 32 test
 scripts**, exit code 0, zero leaked instances and zero retained resources.
 
 Operational notes:

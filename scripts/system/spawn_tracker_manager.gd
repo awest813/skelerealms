@@ -39,3 +39,7 @@ func load_data(data: Dictionary) -> void:
 ## Reset spawn tracker to empty (new game or missing save entry).
 func reset_data() -> void:
 	NPCSpawnPoint.spawn_tracker.clear()
+
+
+func _exit_tree() -> void:
+	NPCSpawnPoint.spawn_tracker.clear()

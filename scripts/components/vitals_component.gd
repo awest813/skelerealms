@@ -47,7 +47,7 @@ var will_just_changed:bool
 ## Whether this agent is dead.
 var is_dead:bool: 
 	get:
-		return vitals["health"] < 1
+		return vitals["health"] <= 0.0
 ## Whether this agent is exhausted.
 var is_exhausted:bool: 
 	get:
@@ -72,9 +72,10 @@ func _ready() -> void:
 
 
 func set_health(val:float) -> void:
+	var was_dead := is_dead
 	vitals["health"] = clampf(val, 0.0, vitals["max_health"])
 	vitals_updated.emit(vitals)
-	if is_dead:
+	if is_dead and not was_dead:
 		dies.emit()
 
 

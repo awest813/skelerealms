@@ -13,6 +13,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	super._ready()
 	host = StatusEffectHost.new()
 	add_child(host)
 	host.message_broadcast.connect(parent_entity.broadcast_message.bind())

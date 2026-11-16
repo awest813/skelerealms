@@ -15,7 +15,12 @@ func get_type() -> String:
 
 
 func initialize() -> void:
-	_npc.updated.connect(_on_updated.bind())
+	if not _npc.updated.is_connected(_on_updated):
+		_npc.updated.connect(_on_updated)
+
+
+func _clean_up() -> void:
+	_stand_up()
 
 
 func _package() -> AIPackage:
@@ -101,12 +106,21 @@ func _stand_up() -> void:
 func _sit_down(pkg: AIPackage, feet: Vector3) -> void:
 	if _seated_where != null and is_instance_valid(_seated_where):
 		return
-	var seat := SkeleRealmsGlobal.find_alternative_furniture(pkg.furniture_tag) as Furniture
-	if seat == null or not is_instance_valid(seat):
-		return
-	if (seat as Node3D).global_position.distance_to(feet) > ARRIVAL_RADIUS * 2.0:
-		return
 	var entity := _npc.parent_entity
+	if entity == null:
+		return
+	var seat: Furniture = null
+	var best_distance := ARRIVAL_RADIUS * 2.0
+	for node in get_tree().get_nodes_in_group(pkg.furniture_tag):
+		if not node is Furniture or not (node as Furniture).has_room():
+			continue
+		var candidate := node as Furniture
+		var distance: float = (candidate as Node3D).global_position.distance_to(feet)
+		if distance <= best_distance:
+			best_distance = distance
+			seat = candidate
+	if seat == null:
+		return
 	if seat.has_room() and seat.occupy(str(entity.name) if entity else ""):
 		_seated_where = seat
 

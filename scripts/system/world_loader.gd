@@ -29,6 +29,13 @@ func _ready() -> void:
 	regex.compile("([^\\/\n\\r]+)\\.t?scn")
 	_cache_worlds(ProjectSettings.get_setting("skelerealms/worlds_path", "res://worlds"))
 
+func _exit_tree() -> void:
+	# Never leave the global loading/pause flags stuck if the host swaps or frees
+	# the loader while a threaded request is still in flight.
+	if _request_active or GameInfo.is_loading:
+		_end_request()
+
+
 func _process(_delta: float) -> void:
 	if not _request_active or _committing:
 		return

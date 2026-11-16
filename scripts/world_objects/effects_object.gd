@@ -11,6 +11,7 @@ var host:StatusEffectHost
 
 
 func _ready() -> void:
+	super._ready()
 	host = StatusEffectHost.new()
 	add_child(host)
 	host.message_broadcast.connect(broadcast_message.bind())
@@ -27,6 +28,8 @@ func remove_effect(e:StringName) -> void:
 func receive_message(msg:StringName, args:Array = []) -> void:
 	match msg:
 		&"add_effect":
-			add_effect(args[0])
+			if not args.is_empty():
+				add_effect(args[0])
 		&"remove_effect":
-			remove_effect(args[0])
+			if not args.is_empty():
+				remove_effect(args[0])

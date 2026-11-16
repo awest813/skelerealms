@@ -31,7 +31,7 @@ func save() -> Dictionary:
 	dirty = false
 	return {
 		"skills": skills,
-		"level": level if _manually_set_level else -1,
+		"level": level,
 		"skill_xp": skill_xp,
 		"character_xp": character_xp,
 	}

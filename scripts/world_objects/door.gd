@@ -8,10 +8,11 @@ extends InteractiveObject
 @export var destination_instance:DoorInstance
 var dest_world:String:
 	get:
-		return destination_instance.world
+		return destination_instance.world if destination_instance else ""
+
 var dest_pos:Vector3:
 	get:
-		return destination_instance.position
+		return destination_instance.position if destination_instance else Vector3.ZERO
 
 
 func _ready() -> void:
@@ -20,6 +21,9 @@ func _ready() -> void:
 
 # You could also override #interact, instead of binding to signal.
 func _handle_teleport_request(id:String) -> void:
+	if destination_instance == null:
+		push_warning("Door: no destination configured.")
+		return
 	var teleportee = SKEntityManager.instance.get_entity(id) # get an entity
 	if teleportee: # if there is a valid object
 		var tc = teleportee.get_component("TeleportComponent")  # Try to get a teleport component

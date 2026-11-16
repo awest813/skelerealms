@@ -9,10 +9,13 @@ var is_occupied:bool:
 		return is_occupied
 	set(val):
 		if val and not is_occupied:
+			is_occupied = val
 			occupied.emit()
 		elif not val and is_occupied:
+			is_occupied = val
 			unoccupied.emit()
-		is_occupied = val
+		else:
+			is_occupied = val
 
 signal occupied
 signal unoccupied

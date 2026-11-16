@@ -15,12 +15,13 @@ var active:bool = false:
 		active = val
 		monitoring = val
 		monitorable = val
-		if not val:
-			_already_hit.clear()
+		# Activating starts a new swing window; deactivating also clears state.
+		_already_hit.clear()
 
-## Tracks which hurtboxes have already been hit in the current active window
-## to prevent duplicate hits per swing.
-var _already_hit:Array[SKHurtbox] = []
+## Tracks which entities have already been hit in the current active window
+## to prevent duplicate hits per swing. Uses owner RefIDs so multiple hurtboxes
+## on one body (head/torso/legs) only take one hit per swing.
+var _already_hit:Array[Variant] = []
 
 
 ## Emitted when this hitbox contacts a hurtbox it hasn't hit yet in this window.
@@ -47,8 +48,10 @@ func _on_area_entered(area:Area3D) -> void:
 	# Skip self-hits
 	if hurtbox.owner_entity_ref == owner_entity_ref:
 		return
-	# Skip duplicates
-	if _already_hit.has(hurtbox):
+	# Skip duplicates per owner entity, falling back to the hurtbox when the
+	# hurtbox has no owner RefID.
+	var hit_key:Variant = hurtbox.owner_entity_ref if hurtbox.owner_entity_ref != &"" else hurtbox
+	if _already_hit.has(hit_key):
 		return
-	_already_hit.append(hurtbox)
+	_already_hit.append(hit_key)
 	hit_registered.emit(hurtbox)

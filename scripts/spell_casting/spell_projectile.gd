@@ -8,6 +8,8 @@ signal hit_target(target:Node3D)
 
 
 func _ready() -> void:
+	contact_monitor = true
+	max_contacts_reported = 4
 	body_entered.connect(func(x:Node3D):
 		hit_target.emit(x)
 	)

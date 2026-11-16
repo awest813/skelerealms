@@ -218,3 +218,8 @@ func load_data(data: Dictionary) -> void:
 
 func reset_data() -> void:
 	engine.reset_all_state()
+
+
+func _exit_tree() -> void:
+	# Release RefCounted runtime state before ObjectDB cleanup.
+	engine = null

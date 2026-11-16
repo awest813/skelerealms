@@ -145,15 +145,19 @@ func save() -> Dictionary:
 		"poise": poise,
 		"max_poise": max_poise,
 		"resistances": resistances,
+		"poise_broken": _poise_is_broken,
 	}
 
 
 func load_data(data:Dictionary) -> void:
-	poise = data.get("poise", max_poise)
-	max_poise = data.get("max_poise", max_poise)
+	poise = float(data.get("poise", max_poise))
+	max_poise = float(data.get("max_poise", max_poise))
 	var res_data = data.get("resistances", null)
 	if res_data is Dictionary:
-		resistances = res_data
+		resistances.clear()
+		for key: Variant in res_data:
+			resistances[StringName(str(key))] = float(res_data[key])
+	_poise_is_broken = bool(data.get("poise_broken", poise <= 0.0))
 	dirty = false
 
 

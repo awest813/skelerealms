@@ -52,15 +52,25 @@ func has_dialogue(dialogue_id: StringName) -> bool:
 ## Start a dialogue session. Returns the initial [DialogueEngine.DialogueNodeView], or null on failure.
 ## Pass a custom [DialogueContext] subclass to override game-state queries.
 func start_dialogue(dialogue_id: StringName, context: DialogueContext = null) -> DialogueEngine.DialogueNodeView:
+	# A normal conversation replaces any running scene/performance instead of
+	# leaving the old scene to override the speaker/save state.
+	if active_scene:
+		active_scene.end()
+		active_scene = null
+	if active_session:
+		dialogue_ended.emit(active_session.get_dialogue_id())
+		active_session = null
 	if not context:
 		context = DialogueContext.new()
 	var session := engine.create_session(dialogue_id, context)
 	if not session:
 		return null
-	active_session = session
 	var node := session.get_current_node()
-	if node:
-		dialogue_started.emit(dialogue_id, node.speaker)
+	if node == null:
+		# A missing start node must not leave an active-but-empty dialogue.
+		return null
+	active_session = session
+	dialogue_started.emit(dialogue_id, node.speaker)
 	return node
 
 
@@ -173,6 +183,10 @@ func save() -> Dictionary:
 
 
 func load_data(data: Dictionary) -> void:
+	# Start from a clean slate; a stale scene must never override a restored
+	# normal session, or vice versa.
+	active_scene = null
+	active_session = null
 	if data.has("active_scene"):
 		# Scene performances restore through their runner so the cast,
 		# blocking, and session resume together.
@@ -201,3 +215,9 @@ func load_data(data: Dictionary) -> void:
 func reset_data() -> void:
 	active_session = null
 	active_scene = null
+
+
+func _exit_tree() -> void:
+	active_session = null
+	active_scene = null
+	engine = null

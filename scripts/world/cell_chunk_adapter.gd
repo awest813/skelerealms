@@ -28,9 +28,9 @@ func mount(chunk: SKChunk) -> void:
 		return
 	var node := scene.instantiate()
 	var coords: Vector2i = (chunk.data as Dictionary).get("coords", chunk.coords)
-	mount_root.add_child(node)
 	if node is Node3D:
 		(node as Node3D).position = Vector3((coords.x + 0.5) * cell_size, 0.0, (coords.y + 0.5) * cell_size)
+	mount_root.add_child(node)
 	mounted[chunk.key] = node
 
 

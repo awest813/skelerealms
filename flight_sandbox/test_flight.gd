@@ -441,7 +441,9 @@ func _test_polish() -> void:
 	check(audio.get_child_count() == players_before, "Unknown sounds must be ignored.")
 	audio.play_sfx(&"coin")
 	check(audio.get_child_count() == players_before + 1, "One-shots must spawn a player.")
+	audio.shutdown()
 	audio.queue_free()
+	await process_frame
 	await process_frame
 	# ── Hulls, map, explosions, landing (integration) ───────────────────
 	var game := preload("res://main.tscn").instantiate()

@@ -191,7 +191,7 @@ func test_streamer_mounts_and_evicts_grid() -> void:
 	var loaded: Array = streamer.loaded_cells()
 	assert_eq(loaded.size(), 9, "Active radius 1 must mount nine cells.")
 	assert_true(loaded.has(&"c_1_1"), "Center cell must mount.")
-	streamer.update_origin(Vector3(5000, 0, 5000))
+	await streamer.update_origin(Vector3(5000, 0, 5000))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	assert_eq(streamer.loaded_cells().size(), 0, "Far origins must evict everything.")

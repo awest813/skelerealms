@@ -54,15 +54,18 @@ func physics_process(delta:float) -> void:
 ## You can use this for an AOE attack.
 ## Using ignore_self assumes that the caster's origin defines the root of the actor casting it.
 ## Only returns 32 results max.
-func _find_spell_targets_in_range(pos:Vector3, radius:float, ignore_self:bool = false) -> Dictionary:
+func _find_spell_targets_in_range(pos:Vector3, radius:float, ignore_self:bool = false) -> Array:
+	if _caster == null:
+		return []
 	var space_state = _caster.get_world_3d().direct_space_state # get space state
 	# create query
 	var query = PhysicsShapeQueryParameters3D.new()
-	query.shape = SphereShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = radius
+	query.shape = sphere
 	# create query position
 	var t = Transform3D()
 	t.origin = pos
-	t.scaled(Vector3(radius, radius, radius)) # scale to match radius
 	query.transform = t
 	# make query
 	await _caster.get_tree().physics_frame
@@ -70,7 +73,10 @@ func _find_spell_targets_in_range(pos:Vector3, radius:float, ignore_self:bool = 
 	# if ignoring self, filter out all nodes part of this tree
 	if ignore_self:
 		res = res.filter(func(x:Dictionary):
-			return not (x["collider"] as Node).is_ancestor_of(_caster) and not (x["collider"] as Node).find_child(_caster.name)
+			var collider: Variant = x.get("collider")
+			if not collider is Node:
+				return false
+			return not (collider as Node).is_ancestor_of(_caster) and not (collider as Node).find_child(_caster.name)
 		)
 	# return results, where all colliders are selected from it.
 	return res

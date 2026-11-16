@@ -114,3 +114,7 @@ func _is_registered(quest_id: StringName) -> bool:
 func reset_data() -> void:
 	ticks = 0
 	engine.reset_runtime()
+
+
+func _exit_tree() -> void:
+	engine = null

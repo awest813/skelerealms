@@ -54,6 +54,12 @@ func _ready() -> void:
 	register_migration(1, _migrate_v1_to_v2)
 
 
+func _exit_tree() -> void:
+	_snapshot.clear()
+	_migrations.clear()
+	_saving = false
+
+
 ## Register a migration that upgrades saves from [param from_version] to [code]from_version + 1[/code].
 ## The callable should accept a [Dictionary] and return the migrated [Dictionary].
 func register_migration(from_version: int, migration: Callable) -> void:
@@ -93,6 +99,11 @@ func save(slot_name: String = "") -> void:
 	# Preserve unloaded entities from this session, never from an unrelated newer slot.
 	var entities: Dictionary = _snapshot.get("entity_data", {}).duplicate(true)
 	entities.merge(save_data["entity_data"], true)
+	# Deletions are durable: once an entity is removed, a stale snapshot entry
+	# must not resurrect it on the next save/load cycle.
+	if SKEntityManager.instance:
+		for rid: StringName in SKEntityManager.instance.removed_entities:
+			entities.erase(rid)
 	save_data["entity_data"] = entities
 
 	# Always stamp with current schema version after merge
@@ -145,7 +156,7 @@ func save(slot_name: String = "") -> void:
 	var final_path := "user://saves/%s" % file_name
 	if FileAccess.file_exists(final_path):
 		var previous := _read_save_file(final_path)
-		if not previous.is_empty() and _checksum_valid(previous):
+		if not previous.is_empty() and _checksum_valid(previous) and _valid_snapshot(previous):
 			var backup_err := dir.copy_absolute(final_path, final_path + ".bak")
 			if backup_err != OK:
 				push_warning("SaveSystem: could not write backup for '%s' (error %d)." % [file_name, backup_err])
@@ -176,7 +187,9 @@ func load_game(path:String) -> bool:
 		return false
 	var save_data := _read_save_file(path)
 	if not save_data.is_empty() and _checksum_valid(save_data):
-		return restore_snapshot(save_data)
+		if restore_snapshot(save_data):
+			return true
+		push_warning("SaveSystem: primary save '%s' is structurally invalid; trying backup." % path)
 
 	# Primary failed — report why, then try the backup.
 	if save_data.is_empty():
@@ -235,6 +248,10 @@ func restore_snapshot(save_data: Dictionary) -> bool:
 	if not _valid_snapshot(save_data):
 		push_error("SaveSystem: Invalid or unsupported save structure.")
 		return false
+	var manager := SKEntityManager.instance
+	if manager == null:
+		push_error("SaveSystem: no SKEntityManager in the active scene; cannot restore.")
+		return false
 
 	# Validate checksum if present. Strict mode (default) refuses to restore
 	# data known to be inconsistent; lenient mode warns and continues.
@@ -256,14 +273,19 @@ func restore_snapshot(save_data: Dictionary) -> bool:
 	_snapshot = save_data.duplicate(true)
 
 	# Reset to default state if it doesn't have an entry in the save data
-	for e in SKEntityManager.instance.entities:
+	for e in manager.entities:
 		if not entity_data.has(e):
-			SKEntityManager.instance.entities[e].reset_data()
+			manager.entities[e].reset_data()
 	# load entity data - loop through all data, get entity (spawning it if it isn't there), call load
 	for data in entity_data:
-		var entity = SKEntityManager.instance.get_entity(data)
+		var entity = manager.get_entity(data)
 		if entity:
 			entity.load_data(entity_data[data])
+			# A live puppet would otherwise sync its pre-load transform back onto
+			# the entity on the next frame.
+			var spawner := entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+			if spawner:
+				spawner.set_puppet_position(entity.position)
 		else:
 			push_warning("SaveSystem: Entity '%s' found in save but could not be loaded." % data)
 
@@ -271,6 +293,12 @@ func restore_snapshot(save_data: Dictionary) -> bool:
 	for si in get_tree().get_nodes_in_group("savegame_gameinfo"):
 		if game_info_data.has(si.name):
 			si.load_data(game_info_data[si.name])
+		elif si.name == "GameInfo":
+			# Restoring a snapshot without a GameInfo section must not reset the
+			# destination world that the host already loaded.
+			var active_world := GameInfo.world
+			si.reset_data()
+			GameInfo.world = active_world
 		else:
 			si.reset_data()
 
@@ -323,6 +351,9 @@ func load_slot(slot_name: String) -> bool:
 		return false
 	var path := "user://saves/%s.dat" % slot_name
 	if not FileAccess.file_exists(path):
+		var backup := path + ".bak"
+		if FileAccess.file_exists(backup):
+			return load_game(backup)
 		return false
 	return load_game(path)
 
@@ -342,6 +373,9 @@ func list_saves() -> Array[String]:
 ## Check if an entity is accounted for in the save system. Returns the save data blob if there is, else none.
 ## Use sparingly; could get memory intensive.
 func entity_in_save(ref_id:String) -> Option:
+	var manager := SKEntityManager.instance
+	if manager and manager.removed_entities.has(StringName(ref_id)):
+		return Option.none()
 	if not _snapshot.is_empty():
 		var entries: Dictionary = _snapshot.get("entity_data", {})
 		return Option.from(entries[ref_id]) if entries.has(ref_id) else Option.none()

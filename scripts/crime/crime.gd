@@ -35,7 +35,19 @@ func serialize() -> Dictionary:
 		"crime_type":crime_type,
 		"perpetrator":perpetrator,
 		"victim":victim,
+		"witnesses":Array(witnesses),
 	}
+
+
+static func deserialize(data:Dictionary) -> Crime:
+	var crime := Crime.new(
+		StringName(data.get("crime_type", "")),
+		str(data.get("perpetrator", "")),
+		str(data.get("victim", "")),
+	)
+	for witness: Variant in data.get("witnesses", []):
+		crime.witnesses.append(StringName(witness))
+	return crime
 
 
 func _to_string() -> String:

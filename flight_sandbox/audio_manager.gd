@@ -48,6 +48,20 @@ func play_sfx(id: StringName) -> void:
 	player.play()
 
 
+## Stop and release the generator playback. Call before freeing the manager so
+## shutdown does not leave an AudioStreamGeneratorPlayback owned by AudioServer.
+func shutdown() -> void:
+	if is_instance_valid(_engine):
+		_engine.stop()
+		_engine.stream = null
+	_engine_playback = null
+	_engine = null
+
+
+func _exit_tree() -> void:
+	shutdown()
+
+
 func _process(_delta: float) -> void:
 	if _engine_playback == null:
 		return

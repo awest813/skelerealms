@@ -42,11 +42,18 @@ func add_effect(what:StringName) -> void:
 			if effects.has(x):
 				remove_effect(x)
 		for x:StringName in ne.negates_tags:
+			if not tag_map.has(x):
+				continue
 			var to_remove:Array = tag_map[x].map(func(e:StatusEffect) -> StringName: return e.name)
 			for i:StringName in to_remove:
 				remove_effect(i)
-		# Add effect
+		# Add effect and index its tags
 		effects[what] = ne
+		for tag:StringName in ne.tags:
+			if not tag_map.has(tag):
+				tag_map[tag] = []
+			if not tag_map[tag].has(ne):
+				tag_map[tag].append(ne)
 		ne.on_start_effect(self)
 	else:
 		push_error("No status effect \"%s\" registered." % what)
@@ -59,7 +66,10 @@ func remove_effect(e:StringName) -> void:
 	var to_remove:StatusEffect = effects[e]
 	to_remove.on_end_effect(self)
 	for t:StringName in to_remove.tags:
-		tag_map[t].erase(to_remove)
+		if tag_map.has(t):
+			tag_map[t].erase(to_remove)
+			if tag_map[t].is_empty():
+				tag_map.erase(t)
 	effects.erase(e)
 
 
@@ -71,11 +81,7 @@ func send_message(what:StringName, args:Array) -> void:
 
 
 func has_effect_with_tag(tag:StringName) -> bool: 
-	if not effects.has(tag):
-		return false 
-	if effects[tag].is_empty():
-		return false
-	return true
+	return tag_map.has(tag) and not tag_map[tag].is_empty()
 
 
 func has_effect(effect:StringName) -> bool:

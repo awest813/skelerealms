@@ -98,6 +98,8 @@ func _trigger_chained(interactor_id: String) -> void:
 			if path.is_empty():
 				continue
 			var target := get_node_or_null(path)
+			if not target and get_parent():
+				target = get_parent().get_node_or_null(path)
 			if not target:
 				push_warning("ButtonObject '%s': trigger target '%s' not found." % [name, path])
 				continue

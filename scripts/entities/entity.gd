@@ -46,16 +46,20 @@ signal instantiated
 
 
 func _init() -> void:
-	# call entity ready
-	instantiated.emit()
-	for c in get_children():
-		c._entity_ready()
+	pass
 
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 	add_to_group("savegame_entity")
+	# Children are fully constructed and ready here (unlike _init), so lifecycle
+	# hooks can safely query sibling components, connect signals and initialize
+	# state such as poise.
+	for c in get_children():
+		if c is SKEntityComponent:
+			c.notify_entity_ready()
+	instantiated.emit()
 
 
 func _enter_tree() -> void:
@@ -96,7 +100,11 @@ func _should_be_in_scene() -> void:
 		var d:float = ProjectSettings.get_setting("skelerealms/actor_fade_distance")
 		_actor_fade_dist_sq = d * d
 	# if we are outside of actor fade distance
-	if position.distance_squared_to(GameInfo.world_origin.global_position) > _actor_fade_dist_sq:
+	var origin := GameInfo.world_origin
+	if not is_instance_valid(origin):
+		in_scene = false
+		return
+	if position.distance_squared_to(origin.global_position) > _actor_fade_dist_sq:
 		in_scene = false
 		return
 	in_scene = true
@@ -128,6 +136,9 @@ func has_component(type:String) -> bool:
 
 func add_component(c:SKEntityComponent) -> void:
 	add_child(c)
+	# Runtime-added components get the same lifecycle hook as authored children.
+	if is_inside_tree():
+		c.notify_entity_ready()
 
 
 func save() -> Dictionary:
@@ -171,11 +182,38 @@ func load_data(data:Dictionary) -> void:
 
 
 func reset_data() -> void:
-	var asset_path := SKEntityManager.instance.get_disk_data_for_entity(name)
+	var manager := SKEntityManager.instance
+	if manager == null:
+		return
+	var asset_id := form_id if form_id != &"" else StringName(name)
+	var asset_path := manager.get_disk_data_for_entity(asset_id)
 	if asset_path.is_empty():
 		push_warning("SKEntity '%s': no disk data found, cannot reset." % name)
 		return
-	_init()
+	var template_scene := ResourceLoader.load(asset_path) as PackedScene
+	if template_scene == null:
+		push_warning("SKEntity '%s': template '%s' is not a valid scene." % [name, asset_path])
+		return
+	var template := template_scene.instantiate() as SKEntity
+	if template == null:
+		return
+	world = template.world
+	position = template.position
+	rotation = template.rotation
+	unique = template.unique
+	form_id = template.form_id
+	supress_spawning = template.supress_spawning
+	stale_timer = 0
+	# Restore each component to the template's initial serialized state. This
+	# replaces the old _init() re-entry, which duplicated signal connections and
+	# never reset component data.
+	for c in get_children():
+		if not c is SKEntityComponent:
+			continue
+		var template_component := template.get_node_or_null(String(c.name)) as SKEntityComponent
+		if template_component:
+			c.load_data(template_component.save())
+	template.free()
 
 
 func reset_stale_timer() -> void:
@@ -185,7 +223,7 @@ func reset_stale_timer() -> void:
 func broadcast_message(msg:String, args:Array = []) -> void:
 	for c in get_children():
 		if c.has_method(msg):
-			c.call(msg, args)
+			c.callv(msg, args)
 
 
 func dialogue_command(command:String, args:Array) -> void:

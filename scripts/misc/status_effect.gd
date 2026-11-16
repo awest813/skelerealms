@@ -20,6 +20,13 @@ extends Resource
 @export var incompatible:Array[StringName] = []
 ## If there are any effects with this tag on the entity, this status effect will not be applied.
 @export var imcompatible_tags:Array[StringName] = []
+## Correctly-spelled alias for [member imcompatible_tags]. The misspelled
+## exported field is retained so existing resources keep their data.
+var incompatible_tags:Array[StringName]:
+	get:
+		return imcompatible_tags
+	set(value):
+		imcompatible_tags = value
 
 
 ## Called every frame as the effect is active.

@@ -29,24 +29,25 @@ func _ready() -> void:
 
 ## Occupy this furniture with an entity. Returns true if a seat was available.
 func occupy(who:String) -> bool:
+	if _occupants.has(who):
+		return false
 	if _occupants.size() >= max_users:
 		return false
-	
-	_occupants.append(who)
-	
-	# Use the base IdlePoint slot first, then sub-points
-	if _occupants.size() == 1:
+	if _occupants.is_empty():
 		super.occupy(who)
-	else:
-		# Assign to a child sub-point
-		var sub := _find_free_sub_point()
-		if sub:
-			sub.occupy(who)
-	
+		_occupants.append(who)
+		if animation:
+			play_animation.emit(who, animation)
+		return true
+	# Assign to a child sub-point; without one, there is no seat to occupy.
+	var sub := _find_free_sub_point()
+	if sub == null:
+		return false
+	sub.occupy(who)
+	_occupants.append(who)
 	# Trigger animation
 	if animation:
 		play_animation.emit(who, animation)
-	
 	return true
 
 

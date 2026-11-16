@@ -34,13 +34,9 @@ var use_year:bool:
 static func build_from_world_timestamp() -> Timestamp:
 	var stamp:Timestamp = Timestamp.new()
 	
-	# Set using
-	stamp.use_minute = true
-	stamp.use_hour = true
-	stamp.use_day = true
-	stamp.use_week = true
-	stamp.use_month = true
-	stamp.use_year = true
+	# Set using: compare every field. is_in_between uses the bounds' compare mask
+	# so an event that only specifies hours still compares only hours.
+	stamp.compare = 0b111111
 	
 	# Set times
 	stamp.minute = GameInfo.minute
@@ -53,22 +49,38 @@ static func build_from_world_timestamp() -> Timestamp:
 	return stamp
 
 func is_in_between(from:Timestamp, to:Timestamp) -> bool:
-	# if we are using the minute and the minute is not between the other two.
-	# Ditto for all fields.
-	if use_minute and not (from.minute <= minute and minute < to.minute):
-		return false
-	if use_hour and not (from.hour <= hour and hour < to.hour):
-		return false
-	if use_day and not (from.day <= day and day < to.day):
-		return false
-	if use_week and not (from.week <= week and week < to.week):
-		return false
-	if use_month and not (from.month <= month and month < to.month):
-		return false
-	if use_year and not (from.year <= year and year < to.year):
-		return false
-	
-	return true
+	var mask:int = from.compare & to.compare
+	if mask == 0:
+		return true
+	var start := _compare_value(from, mask)
+	var end := _compare_value(to, mask)
+	var current := _compare_value(self, mask)
+	if start <= end:
+		return start <= current and current < end
+	# Overnight/end-of-week wrap: e.g. 22:00 -> 06:00.
+	return current >= start or current < end
+
+
+func _compare_value(stamp:Timestamp, mask:int) -> int:
+	var minutes_per_hour := int(ProjectSettings.get_setting("skelerealms/minutes_per_hour", 60))
+	var hours_per_day := int(ProjectSettings.get_setting("skelerealms/hours_per_day", 24))
+	var days_per_week := int(ProjectSettings.get_setting("skelerealms/days_per_week", 7))
+	var weeks_per_month := int(ProjectSettings.get_setting("skelerealms/weeks_in_month", 4))
+	var months_per_year := int(ProjectSettings.get_setting("skelerealms/months_in_year", 12))
+	var value := 0
+	if mask & 1:
+		value += stamp.minute
+	if mask & 2:
+		value += stamp.hour * minutes_per_hour
+	if mask & 4:
+		value += stamp.day * hours_per_day * minutes_per_hour
+	if mask & 8:
+		value += stamp.week * days_per_week * hours_per_day * minutes_per_hour
+	if mask & 16:
+		value += stamp.month * weeks_per_month * days_per_week * hours_per_day * minutes_per_hour
+	if mask & 32:
+		value += stamp.year * months_per_year * weeks_per_month * days_per_week * hours_per_day * minutes_per_hour
+	return value
 
 
 ## If timestamp is less than or equal to

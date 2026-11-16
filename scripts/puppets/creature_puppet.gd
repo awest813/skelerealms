@@ -32,10 +32,16 @@ func set_movement_target(movement_target: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if movement_paused:
+		return
 	if _is_flying():
 		_fly_step(delta)
 	else:
 		super._physics_process(delta)
+
+
+func _uses_navigation() -> bool:
+	return not _is_flying()
 
 
 func _is_flying() -> bool:

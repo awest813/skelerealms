@@ -194,7 +194,7 @@ func _begin_attack(e:SKEntity) -> void:
 		2, 3:
 			# Add to goap memory
 			_npc.printe("aggressive/frenzied response")
-			_npc.in_combat = true
+			_npc.set_combat_target(e.name)
 			_add_enemy(e)
 			# This will begin combat, because NPCs have a recurring goal where all enemies must be dead
 
@@ -204,6 +204,8 @@ func _begin_attack(e:SKEntity) -> void:
 func _add_enemy(e:SKEntity) -> void:
 	if not e:
 		return
+	if _npc._combat_target != e.name:
+		_npc._combat_target = e.name
 	if _npc.goap_memory.has("enemies"):
 		if not _npc.goap_memory["enemies"].has(e.name):
 			_npc.printe("Adding enemy %s" % e.name)

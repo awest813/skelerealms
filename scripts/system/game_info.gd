@@ -213,7 +213,10 @@ func load_data(data:Dictionary) -> void:
 		var defaults := _default_world_time()
 		defaults.merge(wt, true)
 		world_time.assign(defaults)
-	continuity_flags.assign(data.get("continuity_flags", continuity_flags))
+	continuity_flags.clear()
+	var flags = data.get("continuity_flags", {})
+	if flags is Dictionary:
+		continuity_flags.assign(flags)
 
 
 func reset_data() -> void: # this should never happen but just in case
@@ -235,8 +238,8 @@ func _default_world_time() -> Dictionary:
 
 
 func start_game() -> void:
-	game_started.emit()
 	is_game_started = true
+	game_started.emit()
 
 
 func _process(delta: float) -> void:

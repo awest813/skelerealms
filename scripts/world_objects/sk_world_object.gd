@@ -13,7 +13,8 @@ var _neighbors:Array[SKWorldObject] = []
 
 func _ready() -> void:
 	_collect_neighbors()
-	get_parent().child_order_changed.connect(_collect_neighbors.bind())
+	if get_parent():
+		get_parent().child_order_changed.connect(_collect_neighbors.bind())
 
 
 ## Broadcast messages to siblings and parent of this node (if they are SKWorldObjects).

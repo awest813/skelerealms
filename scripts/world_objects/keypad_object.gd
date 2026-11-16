@@ -93,6 +93,13 @@ func clear_code() -> void:
 func submit_code() -> void:
 	if is_unlocked:
 		return
+	if passcode.is_empty():
+		# A keypad left at its default passcode must not unlock on an empty submit.
+		_attempt_count += 1
+		_play_sound(wrong_sound)
+		wrong_code_entered.emit(entered_code)
+		clear_code()
+		return
 
 	if entered_code == passcode:
 		is_unlocked = true

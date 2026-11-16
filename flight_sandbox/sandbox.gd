@@ -113,8 +113,11 @@ func _ready() -> void:
 	_build_dialogues()
 	_build_contacts()
 	social_rng.seed = SOCIAL_SEED
-	audio = AudioManager.new()
-	add_child(audio)
+	# Headless runs do not need the procedural audio engine, and avoiding a live
+	# AudioServer generator keeps test shutdown deterministic.
+	if DisplayServer.get_name() != "headless":
+		audio = AudioManager.new()
+		add_child(audio)
 	_build_hulls()
 	_build_ship()
 	hud = FlightHUD.new()

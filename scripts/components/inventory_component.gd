@@ -43,10 +43,19 @@ func add_to_inventory(id:String) -> bool:
 	if e:
 		var ic = e.get_component("ItemComponent")
 		if ic:
+			var item := ic as ItemComponent
+			if item.contained_inventory != ItemComponent.NONE and (parent_entity == null or item.contained_inventory != parent_entity.name):
+				push_warning("InventoryComponent: item '%s' is already contained by '%s'." % [id, item.contained_inventory])
+				return false
 			inventory.append(id)
 			# Keep the item's own containment pointer consistent with the array.
 			if parent_entity:
-				(ic as ItemComponent).contained_inventory = parent_entity.name
+				item.contained_inventory = parent_entity.name
+			# A generated/authored item that is already visible must be hidden
+			# when it becomes contained.
+			var spawner := item.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+			if spawner and is_instance_valid(spawner.puppet):
+				spawner.despawn()
 			dirty = true
 			added_to_inventory.emit(id)
 			return true
@@ -59,6 +68,13 @@ func remove_from_inventory(id:String) -> void:
 	if index == -1: # catch if it doesnt have the item
 		return
 	inventory.remove_at(index)
+	# Clear the item's back-pointer so it can be added elsewhere (or dropped)
+	# without looking like it is still contained here.
+	var e = SKEntityManager.instance.entities.get(id) as SKEntity if SKEntityManager.instance else null
+	if e:
+		var ic = e.get_node_or_null("ItemComponent") as ItemComponent
+		if ic and parent_entity and ic.contained_inventory == parent_entity.name:
+			ic.contained_inventory = ItemComponent.NONE
 	dirty = true
 	removed_from_inventory.emit(id)
 
@@ -68,12 +84,12 @@ func add_money(amount:int, currency:StringName) -> bool:
 	if amount < 0:
 		push_warning("InventoryComponent: add_money rejected negative amount %d." % amount)
 		return false
-	added_money.emit(amount)
 	if currencies.has(currency):
 		currencies[currency] += amount
 	else:
 		currencies[currency] = amount
 	dirty = true
+	added_money.emit(amount)
 	return true
 
 
@@ -230,8 +246,11 @@ func on_generate() -> void:
 	var res: Dictionary = lt.resolve()
 	
 	for id:PackedScene in res.items:
+		if id == null or SKEntityManager.instance == null:
+			continue
 		var e:SKEntity = SKEntityManager.instance.add_entity(id)
-		add_to_inventory(e.name)
+		if e:
+			add_to_inventory(e.name)
 	for id:StringName in res.entities:
 		add_to_inventory(id)
 	currencies = res.currencies

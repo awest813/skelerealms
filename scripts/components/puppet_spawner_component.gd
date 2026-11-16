@@ -7,6 +7,8 @@ extends SKEntityComponent
 var prefab: PackedScene
 ## The puppet node.
 var puppet:Node 
+## Whether the current puppet has been announced through [signal spawned_puppet].
+var _spawned_once:bool = false
 
 signal spawned_puppet(puppet:Node)
 signal despawned_puppet
@@ -39,6 +41,15 @@ func _on_exit_scene() -> void:
 
 ## Spawn a new puppet.
 func spawn() -> void:
+	if is_instance_valid(puppet):
+		# Dropping an item spawns the puppet, then the entity enters the scene and
+		# requests a spawn again. Reuse the existing puppet instead of duplicating,
+		# but still announce an authored puppet on its first spawn.
+		_update_puppet_transform(puppet)
+		if not _spawned_once:
+			_spawned_once = true
+			spawned_puppet.emit(puppet)
+		return
 	var n:Node3D
 	if not prefab and get_child_count() > 0:
 		var ps: PackedScene = PackedScene.new()
@@ -51,17 +62,22 @@ func spawn() -> void:
 			return
 		n = prefab.instantiate()
 		add_child(n)
-	n.set_position(parent_entity.position)
-	n.quaternion = parent_entity.rotation
+	_update_puppet_transform(n)
 	puppet = n
+	_spawned_once = true
 	spawned_puppet.emit(puppet)
 	printe("spawned at %s : %s" % [parent_entity.world, parent_entity.position])
+
+
+func _update_puppet_transform(n:Node3D) -> void:
+	n.set_position(parent_entity.position)
+	n.quaternion = parent_entity.rotation
 
 
 ## Despawn a puppet.
 func despawn() -> void:
 	printe("despawned.")
-	if not prefab:
+	if not prefab and get_child_count() > 0:
 		var ps: PackedScene = PackedScene.new()
 		ps.pack(get_child(0))
 		prefab = ps
@@ -69,6 +85,7 @@ func despawn() -> void:
 	for n in get_children():
 		n.queue_free()
 	puppet = null
+	_spawned_once = false
 	despawned_puppet.emit()
 
 

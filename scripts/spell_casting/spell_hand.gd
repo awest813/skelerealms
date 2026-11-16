@@ -30,6 +30,10 @@ func release_spell() -> void:
 
 
 func load_spell(sp:Spell) -> void:
-	_active_spell = sp
-	sp._caster = self
-	sp.reset()
+	if sp == null:
+		_active_spell = null
+		return
+	# Spells are Resources; duplicate so two hands never share caster state.
+	_active_spell = sp.duplicate(true) as Spell
+	_active_spell._caster = self
+	_active_spell.reset()

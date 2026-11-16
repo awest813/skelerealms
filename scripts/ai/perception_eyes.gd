@@ -56,12 +56,18 @@ func check_sees_collider(pt:PhysicsBody3D) -> PerceptionData:
 	var q = PhysicsRayQueryParameters3D.create(global_position, pt.global_position)
 	var c = state.intersect_ray(q)
 	if c: # if collider hit
-		if not (c["collider"] == pt or (c["collider"] as Node).is_ancestor_of(pt)): # if collider hit is this or ancestor
+		var collider: Variant = c["collider"]
+		if collider is Node:
+			if not (collider == pt or (collider as Node).is_ancestor_of(pt)): # if collider hit is this or ancestor
+				return PerceptionData.new(_find_ref_id(pt), 0)
+		else:
 			return PerceptionData.new(_find_ref_id(pt), 0)
 	# 4) Calculate light level
-	var light_level = await light_probe.get_light_level_for_point(pt.position)
+	if light_probe == null:
+		return PerceptionData.new(_find_ref_id(pt), 0)
+	var light_level = await light_probe.get_light_level_for_point(pt.global_position)
 	if light_level < light_level_threshold:
-		return null
+		return PerceptionData.new(_find_ref_id(pt), 0)
 	# 5) Calculate percent of coverage with AABBs
 	var coverage = _calculate_aabb_coverage(pt, state)
 	if is_zero_approx(coverage):
@@ -77,7 +83,7 @@ func get_thing_under_sight(pt:NavPoint) -> PerceptionData:
 	if position.distance_to(pt.position) > view_distance:
 		return null
 	# 2) See if direction to target within FOV (horizontal and vertical)
-	var direction_to = (pt.global_position - global_position).normalized()
+	var direction_to = (pt.position - global_position).normalized()
 	var forward = -global_transform.basis.z
 	# Horizontal FOV check using yaw
 	var forward_xz = Vector3(forward.x, 0, forward.z).normalized()
@@ -94,11 +100,13 @@ func get_thing_under_sight(pt:NavPoint) -> PerceptionData:
 	# 3) Raycast check
 	await get_tree().physics_frame
 	var state = get_world_3d().direct_space_state
-	var q = PhysicsRayQueryParameters3D.create(global_position, pt.global_position)
+	var q = PhysicsRayQueryParameters3D.create(global_position, pt.position)
 	var c = state.intersect_ray(q)
 	if not c: # if collider not hit
 		return null
 	var id = _find_ref_id(c["collider"])
+	if light_probe == null:
+		return PerceptionData.new(id, 0)
 	var light_level = await light_probe.get_light_level_for_point(pt.position)
 	if light_level < light_level_threshold:
 		return null
@@ -139,7 +147,12 @@ func try_perception() -> void:
 			(x as Node3D).global_position.distance_to(global_position) <= view_distance
 			)
 	# Loop through targets and get check info.
-	for target in perception_targets:
+	for target_node in perception_targets:
+		var target := target_node as PhysicsBody3D
+		if target == null and target_node is CollisionShape3D:
+			target = target_node.get_parent() as PhysicsBody3D
+		if target == null:
+			continue
 		var res = await check_sees_collider(target)
 		if res.visibility > 0: # If we see it, emit signal
 			perceived.emit(res)

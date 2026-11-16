@@ -90,6 +90,8 @@ var _doors_in_path:Array[int] = []
 var _puppet:NPCPuppet
 ## Target entity during combat.
 var _combat_target:String
+## Seconds between combat target validity checks.
+var _combat_check_elapsed:float = 0.0
 ## Navigation path.
 var _path:Array[NavPoint]
 ## Whether this character is in dialogue or a cutscene or in combat. Will stop/continue the puppet's pathfinding if applicable (not in combat).
@@ -213,17 +215,21 @@ func _ready() -> void:
 	_interactive_component = parent_entity.get_component("InteractiveComponent") as InteractiveComponent
 	# Behavior planner.
 	_goap_component = parent_entity.get_component("GOAPComponent") as GOAPComponent
-	_interactive_component.interacted.connect(func(x:String): interacted.emit(x))
+	if _interactive_component:
+		_interactive_component.interacted.connect(func(x:String): interacted.emit(x))
 	
 	# sync nav agent
-	_puppet_component.spawned_puppet.connect(func(x:Node):
-		_puppet = x as NPCPuppet
-		_goap_component._agent = (x as NPCPuppet).navigation_agent
-		)
-	_puppet_component.despawned_puppet.connect(func():
-		_puppet = null
-		_goap_component._agent = null
-		)
+	if _puppet_component:
+		_puppet_component.spawned_puppet.connect(func(x:Node):
+			_puppet = x as NPCPuppet
+			if _goap_component and _puppet:
+				_goap_component._agent = _puppet.navigation_agent
+			)
+		_puppet_component.despawned_puppet.connect(func():
+			_puppet = null
+			if _goap_component:
+				_goap_component._agent = null
+			)
 	# schedule
 	var s := get_node_or_null("Schedule")
 	if s:
@@ -234,7 +240,8 @@ func _ready() -> void:
 		add_child(n)
 		_schedule = n
 	# misc setup
-	_interactive_component.translation_callback = get_translated_name.bind()
+	if _interactive_component:
+		_interactive_component.translation_callback = get_translated_name.bind()
 	
 	GameInfo.minute_incremented.connect(_calculate_new_schedule.bind())
 	for a:AIModule in modules:
@@ -252,6 +259,11 @@ func _on_exit_scene() -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if in_combat:
+		_combat_check_elapsed += delta
+		if _combat_check_elapsed >= 0.5:
+			_combat_check_elapsed = 0.0
+			_update_combat_state()
 	#* Section 1: Path following
 	# If in scene, use navmesh agent.
 	if _current_target_point:
@@ -264,6 +276,7 @@ func _process(delta: float) -> void:
 				parent_entity.world = _current_target_point.world # set world
 			parent_entity.position = parent_entity.position.move_toward(_current_target_point.position, delta * _walk_speed) # move towards position
 	
+	var seen_this_frame:Dictionary = {}
 	if _puppet:
 		if _puppet.eyes:
 			var d:Dictionary = _puppet.eyes.get_visible_objects()
@@ -281,6 +294,7 @@ func _process(delta: float) -> void:
 						_entity_ref_cache[obj] = e
 				if not e:
 					continue 
+				seen_this_frame[e.name] = true
 				
 				if perception_memory.has(e.name):
 					perception_memory[e.name][&"visibility"] = d[obj][&"visibility"]
@@ -291,6 +305,16 @@ func _process(delta: float) -> void:
 						&"last_seen_position": d[obj][&"last_seen_position"],
 					}
 	
+	# Memory keeps last-seen data, but visibility is per-frame. Zero anything not
+	# seen this frame so can_see_entity() and the awareness FSM stop treating a
+	# target behind a wall or out of the scene as still visible.
+	for ref in perception_memory:
+		if seen_this_frame.has(ref):
+			continue
+		var memory:Variant = perception_memory[ref]
+		if memory is Dictionary:
+			memory[&"visibility"] = 0.0
+
 	updated.emit(delta)
 
 
@@ -343,7 +367,11 @@ func remove_from_conversation() -> void:
 
 ## Calculate this NPC's path to a [NavPoint].
 func set_destination(dest:NavPoint) -> void:
+	if _nav_component == null:
+		push_warning("NPCComponent: '%s' has no NavigatorComponent." % parent_entity.name)
+		return
 	# Recalculate path
+	_doors_in_path.clear()
 	_path = _nav_component.calculate_path_to(dest)
 	# if no path calculated, try to set it to the destination for the navigation master
 	if parent_entity.in_scene and _path.size() == 0 and dest.world == parent_entity.world:
@@ -475,6 +503,8 @@ func remove_objective_by_goals(goals:Dictionary) -> void:
 func go_to_schedule_point() -> void:
 	# Resolve schedule
 	_calculate_new_schedule()
+	if _current_schedule_event == null:
+		return
 
 	# Don't recalculate if we are already at point
 	if _current_schedule_event.satisfied_at_location(parent_entity):
@@ -542,32 +572,30 @@ func determine_opinion_of(id:StringName) -> float:
 
 	var e_cc = e.get_component("CovensComponent")
 	var opinions = []
-	var opinion_total = 0
-
-	# calculate modifiers
-	var covens_modifier = 2 if loyalty == 1 else 1 # if values covens, increase modifier
-	var self_modifier = 2 if loyalty == 2 else 1 # ditto
 
 	# if has other covens, compare against ours
 	if e_cc:
-		var covens = parent_entity.get_component("CovensComponent").covens
+		var own_covens := parent_entity.get_component("CovensComponent") as CovensComponent
+		if own_covens == null:
+			return 0.0
+		var covens = own_covens.covens
 		var covennpc_opinions_unfiltered = []
 		var e_covens_component = e_cc
 
 		# get all opinions
 		for coven in covens:
 			var c = CovenSystem.get_coven(coven)
+			if c == null:
+				continue
 			# get the other coven opinions
 			covennpc_opinions_unfiltered.append_array(c.get_coven_opinions(e_covens_component.covens.keys())) # Get this coven's opinions of the other entity's covens
 			# take crimes into account
 			opinions.append(CrimeMaster.max_crime_severity(id, coven) * -10) # sing opinion by -10 for each severity point
 
 		opinions.append_array(covennpc_opinions_unfiltered.filter(func(x:int): return not x == 0)) # filter out zeroes
-		opinion_total += opinions.size() * covens_modifier # calculate total
 	# if has an opinion of the player, take into account
 	if npc_opinions.has(id) and not npc_opinions[id] == 0:
 		opinions.append(npc_opinions[id])
-		opinion_total += self_modifier # avoid 1 * self_modifier because that's an identity function so we can just do self_modifier
 	# Return weighted average
 	match opinion_mode:
 		0:
@@ -577,7 +605,9 @@ func determine_opinion_of(id:StringName) -> float:
 			var o:Variant = opinions.max()
 			return 0.0 if o == null else o
 		2:
-			return opinions.reduce(func(sum, next): return sum + next, 0) / (1 if opinion_total == 0 else opinion_total)
+			if opinions.is_empty():
+				return 0.0
+			return opinions.reduce(func(sum, next): return sum + next, 0) / opinions.size()
 		_:
 			return 0.0
 
@@ -621,6 +651,71 @@ func can_see_entity(ref_id: StringName) -> bool:
 		return false
 	var vis: float = perception_memory[ref_id].get(&"visibility", 0.0)
 	return not is_zero_approx(vis)
+
+
+## Enter combat against [param ref]. Sets the target used by weapon/combat AI
+## modules and emits [signal entered_combat] through the [member in_combat] setter.
+func set_combat_target(ref: StringName) -> void:
+	if ref == &"":
+		return
+	_combat_target = String(ref)
+	in_combat = true
+
+
+## Leave combat and clear the current target/enemy list.
+func end_combat() -> void:
+	if not in_combat and _combat_target == "":
+		return
+	_combat_target = ""
+	if goap_memory.has("enemies"):
+		goap_memory.erase("enemies")
+	in_combat = false
+
+
+## The current combat target RefID, or an empty StringName.
+func get_combat_target() -> StringName:
+	return StringName(_combat_target)
+
+
+## Re-evaluate the enemy list and return the current target. Modules can call
+## this before deciding so they do not act on a dead/despawned target between
+## the slower NPCComponent validity ticks.
+func refresh_combat_target() -> StringName:
+	if in_combat:
+		_update_combat_state()
+	return get_combat_target()
+
+
+## Keep [member _combat_target] pointed at a living enemy while combat is active.
+## Ends combat when every recorded enemy is dead or gone.
+func _update_combat_state() -> void:
+	var target := _living_enemy_ref()
+	if target == &"":
+		end_combat()
+	else:
+		_combat_target = String(target)
+
+
+func _living_enemy_ref() -> StringName:
+	var manager := SKEntityManager.instance
+	if manager == null:
+		return &""
+	var candidates: Array = []
+	if _combat_target != "":
+		candidates.append(StringName(_combat_target))
+	for ref: Variant in goap_memory.get("enemies", []):
+		var sid := StringName(ref)
+		if not candidates.has(sid):
+			candidates.append(sid)
+	for ref: StringName in candidates:
+		var e := manager.get_entity(ref)
+		if e == null:
+			continue
+		var vitals := e.get_node_or_null("VitalsComponent") as VitalsComponent
+		if vitals and vitals.is_dead:
+			continue
+		return ref
+	return &""
 
 #endregion misc
 

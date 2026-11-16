@@ -10,7 +10,8 @@ var items:Array[SKLootTableItem] = []
 
 func _ready() -> void:
 	for c:Node in get_children():
-		items.append(c)
+		if c is SKLootTableItem:
+			items.append(c)
 
 
 func size() -> int:
