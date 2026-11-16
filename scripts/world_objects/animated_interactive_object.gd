@@ -14,6 +14,8 @@ extends InteractiveObject
 signal opened
 ## Emitted when the object finishes closing.
 signal closed
+## Emitted when interaction is refused because the object is locked.
+signal locked_attempted(id: String)
 
 @export_group("Animation")
 ## Name of the animation to play when opening. Must exist on the [AnimationPlayer] child.
@@ -48,6 +50,10 @@ var _audio_player: AudioStreamPlayer3D
 func _ready() -> void:
 	super._ready()
 	is_open = starts_open
+	if starts_open:
+		interact_verb = "Close"
+	if locked:
+		interact_verb = locked_verb
 
 	if not animation_player_path.is_empty():
 		_anim_player = get_node_or_null(animation_player_path) as AnimationPlayer
@@ -56,7 +62,7 @@ func _ready() -> void:
 
 	_audio_player = _find_child_of_type(self, "AudioStreamPlayer3D") as AudioStreamPlayer3D
 
-	if _anim_player and starts_open:
+	if _anim_player and starts_open and _anim_player.has_animation(open_animation):
 		# Jump to end of open animation without playing it.
 		_anim_player.play(open_animation)
 		_anim_player.advance(_anim_player.current_animation_length)
@@ -64,6 +70,8 @@ func _ready() -> void:
 
 func interact(id: String) -> void:
 	if locked:
+		interact_verb = locked_verb
+		locked_attempted.emit(id)
 		return  # Subclasses can override to play a rattle sound or show a hint.
 	super.interact(id)
 	if is_open:

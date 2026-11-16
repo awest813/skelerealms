@@ -31,6 +31,13 @@ func spawn() -> void:
 	var t := resolve_templates()
 	if t == null or SKEntityManager.instance == null:
 		return
+	# Unique templates are keyed by their root name; spawning twice would
+	# overwrite the manager entry and leave an orphan node behind.
+	var template_name: StringName = &""
+	if not t._bundled.names.is_empty():
+		template_name = StringName(t._bundled.names[0])
+	if template_name != &"" and SKEntityManager.instance.entities.has(template_name):
+		return
 	var e := SKEntityManager.instance.add_entity(t)
 	if e == null:
 		return

@@ -55,10 +55,17 @@
   generation; flight audio releases cleanly.
 - Player/FPS, spell, door, keypad, furniture, spawn-point, puppet and crafting
   edge cases found by the full-framework audit.
+- Runtime-added `ScriptComponent`s populate their component map without a
+  long-lived signal connection; quest implicit activation respects authored start
+  nodes; crime resolution punishes the victim's covens.
+- Navigation saved connections restore/reset cleanly; TerraBrush detection handles
+  script classes; canceled threaded cell loads are drained.
+- Locked interactive objects surface their configured hints; door destinations
+  apply authored rotation; unique spawn points no longer duplicate entities.
 
 ### Verification
 
-- 584 tests / 2,071 assertions across 32 scripts, exit code 0, zero leaked
+- 588 tests / 2,080 assertions across 32 scripts, exit code 0, zero leaked
   instances and zero retained resources across four consecutive runs.
 - Example smoke: 0 failures. Flight: 355/355 checks with zero leaks.
 

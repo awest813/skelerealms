@@ -139,6 +139,11 @@ func add_component(c:SKEntityComponent) -> void:
 	# Runtime-added components get the same lifecycle hook as authored children.
 	if is_inside_tree():
 		c.notify_entity_ready()
+	# Deprecated ScriptComponents keep a cached component map; refresh it after
+	# each runtime addition without holding a long-lived signal connection.
+	for child in get_children():
+		if child is ScriptComponent and child.has_method("_collect_components"):
+			child.call("_collect_components")
 
 
 func save() -> Dictionary:

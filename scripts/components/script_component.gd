@@ -15,16 +15,34 @@ func _init(sc:Script = null) -> void:
 	name = "ScriptComponent"
 	if sc == null:
 		return
-	var base := sc.get_base_script()
-	if base and not base.get_instance_base_type() == get_script().get_instance_base_type():
-		push_warning("The script \"%s\" does not inherit ScriptComponent. Deleting component to prevent unexpected behavior." % sc.get_instance_base_type())
-		call_deferred("queue_free")
+	# Reject scripts that do not actually inherit ScriptComponent instead of
+	# replacing the component with an arbitrary Node-derived script.
+	var inherited := sc.get_base_script()
+	var valid := false
+	while inherited != null:
+		if inherited == get_script():
+			valid = true
+			break
+		inherited = inherited.get_base_script()
+	if not valid:
+		push_warning("The script does not inherit ScriptComponent. Ignoring it.")
+		return
 	set_script(sc)
 
 
+## Store refs to other components on this entity. Runtime-added components must
+## not await the one-shot `instantiated` signal that already fired.
 func _ready() -> void:
 	super._ready()
-	await parent_entity.instantiated
+	_collect_components()
+	if not parent_entity.is_node_ready():
+		parent_entity.instantiated.connect(_collect_components, CONNECT_ONE_SHOT)
+
+
+func _collect_components() -> void:
+	if parent_entity == null:
+		return
+	_components.clear()
 	for c in parent_entity.get_children():
 		if c == self:
 			continue

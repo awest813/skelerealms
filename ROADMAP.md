@@ -13,7 +13,7 @@ This is the combined roadmap and framework-status document for Skelerealms.
 - **Post-1.0 work:** Phase 12 complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and
   full-framework mechanic hardening.
-- **Verification:** 584 framework tests / 2,071 assertions passing, exit code 0,
+- **Verification:** 588 framework tests / 2,080 assertions passing, exit code 0,
   zero leaked instances and zero retained resources (2026-11-15). The example
   smoke test reports 0 failures; the flight suite reports 355/355 checks.
 - **Current focus:** game-integration hardening and additive framework work.
@@ -809,7 +809,7 @@ integration guide.
 - `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
   `damage_scale` (backward compatible).
 - **Verification** — 63 tests in `tests/test_weapons.gd`; full suite
-  **584 tests / 2,071 assertions passing**, exit code 0, zero leaks.
+  **588 tests / 2,080 assertions passing**, exit code 0, zero leaks.
 
 ### ~~12C  Teardown cleanup~~ ✅
 The suite is now **completely leak-free**: 0 retained resources (was 124) and 0
@@ -838,7 +838,7 @@ same component and controller.
   project paths, verification steps and troubleshooting.
 - Refreshed API stability tiers (including the post-1.0 weapon framework), combat
   and loot cross-links, the changelog and the docs home.
-- Current verification: **584 tests / 2,071 assertions**, exit code 0, zero leaks.
+- Current verification: **588 tests / 2,080 assertions**, exit code 0, zero leaks.
 
 ### ~~12E  Full-framework mechanic hardening~~ ✅
 
@@ -856,7 +856,7 @@ same component and controller.
   containment invariants, hitbox per-entity dedupe, crafting consumption/skills,
   player/FPS guards, spell casting, doors/keypads, furniture occupancy and
   interactive-object behavior.
-- Added `tests/test_hardening.gd` (21 tests) and `tests/test_granular_navigation.gd`
-  (9 tests). Full suite: **584 tests / 2,071 assertions**, 32 scripts, verified
+- Added `tests/test_hardening.gd` (23 tests) and `tests/test_granular_navigation.gd`
+  (10 tests). Full suite: **588 tests / 2,080 assertions**, 32 scripts, verified
   across four consecutive runs with zero leaks; smoke 0 failures; flight 355/355.
 

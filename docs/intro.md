@@ -1,6 +1,6 @@
 # Skelerealms documentation
 
-> Godot 4.4+ · plugin `1.0` · post-1.0 Phase 12 complete · 584 tests / 2,071
+> Godot 4.4+ · plugin `1.0` · post-1.0 Phase 12 complete · 588 tests / 2,080
 > assertions verified on 2026-11-15.
 
 Skelerealms is an extensible, genre-agnostic framework for persistent open-world
@@ -173,7 +173,7 @@ requires, and a game can replace default AI modules, UI and content freely.
 
 - **Plugin version:** `1.0`.
 - **Godot:** 4.4+ (verified on 4.4.1); compatible with Godot Physics and Jolt.
-- **Tests:** 584 tests / 2,071 assertions across 32 scripts, exit code 0 with no
+- **Tests:** 588 tests / 2,080 assertions across 32 scripts, exit code 0 with no
   leaked instances or retained resources (2026-11-15).
 - **Post-1.0 work:** Phase 12 is complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and

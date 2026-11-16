@@ -390,6 +390,31 @@ func test_template_params_survive_snapshot_restore() -> void:
 	assert_true(results[0].quest_completed, "Restored params must still match events.")
 
 
+func test_implicit_activation_respects_start_nodes() -> void:
+	var first := QuestNodeDefinition.new()
+	first.id = &"start_node"
+	first.trigger_type = "kill"
+	first.target_id = &"wolf"
+	first.required_count = 1
+	var other := QuestNodeDefinition.new()
+	other.id = &"off_start_node"
+	other.trigger_type = "kill"
+	other.target_id = &"bear"
+	other.required_count = 1
+	var def := QuestDefinition.new()
+	def.id = &"start_only"
+	def.nodes = [first, other]
+	def.start_node_ids = [&"start_node"]
+
+	var engine := QuestGraphEngine.new()
+	engine.register_quest(def)
+	assert_true(engine.activate_quest(&"start_only"))
+	engine.apply_event(QuestEvent.new("kill", &"wolf", 1))
+	var state: QuestGraphEngine.QuestRuntimeState = engine._states.get(&"start_only")
+	assert_true(state.nodes[&"start_node"].completed)
+	assert_false(state.nodes[&"off_start_node"].active, "A prerequisite-free non-start node must stay inactive.")
+
+
 func test_template_quest_events_match_resolved_target() -> void:
 	var engine := _make_engine_with(_make_template_quest())
 	engine.activate_quest(&"test_template")

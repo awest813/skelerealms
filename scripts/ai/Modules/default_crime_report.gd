@@ -20,6 +20,9 @@ extends AIModule
 ## 0 means confront for any crime, 2 means only confront for assault or worse.
 @export var confront_severity_threshold: int = 0
 
+## Emitted when a perpetrator chooses jail time so the game can run that mechanic.
+signal served_time(target: StringName)
+
 
 func _ready() -> void:
 	CrimeMaster.crime_committed.connect(react.bind())
@@ -116,12 +119,19 @@ func _get_confrontation_target() -> String:
 	return _npc.goap_memory.get("confrontation_target", "")
 
 
-## Punish crimes in all of this NPC's covens.
+## Punish crimes in the covens the crime was recorded against (the victim's
+## covens), falling back to this NPC's own covens for legacy confrontations.
 func _punish_crimes_for_all_covens() -> void:
-	var our_cc = _npc.parent_entity.get_component("CovensComponent")
-	if our_cc:
-		for coven: StringName in (our_cc as CovensComponent).covens:
-			CrimeMaster.punish_crimes(coven)
+	var crime: Crime = _npc.goap_memory.get("confrontation_crime")
+	var victim_id := crime.victim if crime else &""
+	var victim := SKEntityManager.instance.get_entity(StringName(victim_id)) if victim_id != &"" else null
+	var cc := victim.get_component("CovensComponent") if victim else null
+	if cc == null:
+		cc = _npc.parent_entity.get_component("CovensComponent")
+	if cc == null:
+		return
+	for coven: StringName in (cc as CovensComponent).covens:
+		CrimeMaster.punish_crimes(coven)
 
 
 ## Called by the consuming game when the perpetrator chooses to pay the fine.
@@ -144,6 +154,7 @@ func resolve_serve_time() -> void:
 		return
 
 	_npc.printe("Crime resolved: %s serving time" % target)
+	served_time.emit(StringName(target))
 	_punish_crimes_for_all_covens()
 	_clear_confrontation()
 

@@ -856,9 +856,16 @@ func _are_prerequisites_completed(node_id: StringName, definition: QuestDefiniti
 
 
 func _activate_implicit_nodes(definition: QuestDefinition, states: Dictionary, activated_ids: Array[StringName]) -> void:
+	# A prerequisite-free node that is not an authored start node must not be
+	# activated merely because some unrelated node just progressed.
+	var start_set := {}
+	for sid: StringName in _get_start_node_ids(definition):
+		start_set[sid] = true
 	for node: QuestNodeDefinition in definition.nodes:
 		var node_state: QuestNodeState = states.get(node.id)
 		if not node_state or node_state.completed or node_state.active:
+			continue
+		if node.prerequisites.is_empty() and not start_set.has(node.id):
 			continue
 		if not _are_prerequisites_completed(node.id, definition, states):
 			continue

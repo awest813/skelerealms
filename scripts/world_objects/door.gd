@@ -29,3 +29,5 @@ func _handle_teleport_request(id:String) -> void:
 		var tc = teleportee.get_component("TeleportComponent")  # Try to get a teleport component
 		if tc:
 			(tc as TeleportComponent).teleport(dest_world, dest_pos)
+			if not teleportee.has_component("PlayerComponent"):
+				teleportee.rotation = Quaternion.from_euler(destination_instance.rotation)

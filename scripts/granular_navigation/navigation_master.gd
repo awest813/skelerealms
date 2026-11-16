@@ -19,6 +19,9 @@ var worlds:Dictionary[String, NavWorld] = {}
 var _pending_portal_edges:Array[PortalEdge] = []
 ## Lookup table mapping formatted point name -> NavNode for connection persistence.
 var _node_lookup:Dictionary[Variant, NavNode] = {}
+## Connections deferred because their worlds were not loaded when the save was
+## restored; retried after network resources load.
+var _pending_saved_connections:Array = []
 
 
 func _ready() -> void:
@@ -48,6 +51,7 @@ func clear_graph() -> void:
 	worlds.clear()
 	_node_lookup.clear()
 	_pending_portal_edges.clear()
+	_pending_saved_connections.clear()
 
 
 func _clear_node(node: NavNode) -> void:
@@ -421,6 +425,7 @@ func load_all_networks() -> void:
 	_load_from_networks(networks)
 	# Retry any portal connections that were deferred
 	_load()
+	_apply_pending_saved_connections()
 
 
 static func format_point_name(pt:Vector3, world:StringName) -> String:
@@ -435,31 +440,37 @@ func save() -> Dictionary:
 		var world_node:NavWorld = worlds[world_name]
 		if not world_node.root:
 			continue
-		_collect_connections(world_node.root, connection_data, world_name, {})
+		_collect_connections(world_node.root, connection_data, world_name, {}, {})
 	return {"connections": connection_data}
 
 
 ## Recursively collect connection data from the KD-tree.
-func _collect_connections(node:NavNode, out:Array, world:String, visited:Dictionary) -> void:
+func _collect_connections(node:NavNode, out:Array, world:String, visited:Dictionary, visited_edges:Dictionary) -> void:
 	if not node:
 		return
 	if visited.has(node):
 		return
 	visited[node] = true
+	var node_key := "%s|%s" % [world, str(node.position)]
 	for other:NavNode in node.connections:
-		# Avoid duplicates: only record if this node's name sorts before the other
-		if node.node_name < other.node_name:
-			out.append({
-				"from_world": world,
-				"from_pos": [node.position.x, node.position.y, node.position.z],
-				"to_world": other.world,
-				"to_pos": [other.position.x, other.position.y, other.position.z],
-				"cost": node.connections[other],
-			})
+		var other_key := "%s|%s" % [other.world, str(other.position)]
+		var pair := [node_key, other_key]
+		pair.sort()
+		var edge_key := "%s::%s" % [pair[0], pair[1]]
+		if visited_edges.has(edge_key):
+			continue
+		visited_edges[edge_key] = true
+		out.append({
+			"from_world": world,
+			"from_pos": [node.position.x, node.position.y, node.position.z],
+			"to_world": other.world,
+			"to_pos": [other.position.x, other.position.y, other.position.z],
+			"cost": node.connections[other],
+		})
 	if node.left_child:
-		_collect_connections(node.left_child, out, world, visited)
+		_collect_connections(node.left_child, out, world, visited, visited_edges)
 	if node.right_child:
-		_collect_connections(node.right_child, out, world, visited)
+		_collect_connections(node.right_child, out, world, visited, visited_edges)
 
 
 ## Load saved connection data and apply to the current KD-tree.
@@ -473,6 +484,8 @@ func load_data(data:Dictionary) -> void:
 		var to_pos_arr:Array = entry.get("to_pos", [0, 0, 0])
 		var to_pos := Vector3(to_pos_arr[0], to_pos_arr[1], to_pos_arr[2])
 		var cost:float = entry.get("cost", 1.0)
+		if from_pos_arr.size() < 3 or to_pos_arr.size() < 3:
+			continue
 		
 		var from_node = nearest_point(NavPoint.new(from_world, from_pos))
 		var to_node = nearest_point(NavPoint.new(to_world, to_pos))
@@ -480,8 +493,50 @@ func load_data(data:Dictionary) -> void:
 			# Only apply if not already connected
 			if not from_node.connections.has(to_node):
 				connect_nodes(from_node, to_node, cost)
+		else:
+			# Worlds may not be loaded yet; retry after network resources load.
+			_pending_saved_connections.append({
+				"from_world": from_world,
+				"from_pos": from_pos_arr,
+				"to_world": to_world,
+				"to_pos": to_pos_arr,
+				"cost": cost,
+			})
+
+
+func _apply_pending_saved_connections() -> void:
+	if _pending_saved_connections.is_empty():
+		return
+	var remaining:Array = []
+	for entry in _pending_saved_connections:
+		var from_pos_arr:Array = entry.get("from_pos", [])
+		var to_pos_arr:Array = entry.get("to_pos", [])
+		if from_pos_arr.size() < 3 or to_pos_arr.size() < 3:
+			continue
+		var from_node = nearest_point(NavPoint.new(
+			entry.get("from_world", ""), Vector3(from_pos_arr[0], from_pos_arr[1], from_pos_arr[2])))
+		var to_node = nearest_point(NavPoint.new(
+			entry.get("to_world", ""), Vector3(to_pos_arr[0], to_pos_arr[1], to_pos_arr[2])))
+		if from_node and to_node:
+			if not from_node.connections.has(to_node):
+				connect_nodes(from_node, to_node, float(entry.get("cost", 1.0)))
+		else:
+			remaining.append(entry)
+	_pending_saved_connections = remaining
 
 
 ## Reset connection state. Called when loading a save that has no entry for this node.
 func reset_data() -> void:
-	pass  # Connections will be rebuilt from Network resources on next load
+	# Clear dynamic connections while keeping the static network graph intact.
+	var visited := {}
+	for world: NavWorld in worlds.values():
+		_clear_connections(world.root, visited)
+
+
+func _clear_connections(node: NavNode, visited: Dictionary) -> void:
+	if node == null or visited.has(node):
+		return
+	visited[node] = true
+	node.connections.clear()
+	_clear_connections(node.left_child, visited)
+	_clear_connections(node.right_child, visited)

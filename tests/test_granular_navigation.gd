@@ -104,6 +104,23 @@ func test_nearest_point_uses_query_distance() -> void:
 	assert_eq(nearest.position, Vector3(-2, 3, 3), "Backtracking must find the true nearest node.")
 
 
+func test_saved_dynamic_connections_restore_and_reset() -> void:
+	var master := _make_master()
+	var a := master.add_point("world", Vector3.ZERO)
+	var b := master.add_point("world", Vector3(4, 0, 0))
+	master.connect_nodes(a, b, 2.0)
+	var snapshot := master.save()
+
+	var fresh := _make_master()
+	fresh.add_point("world", Vector3.ZERO)
+	var restored_b := fresh.add_point("world", Vector3(4, 0, 0))
+	fresh.load_data(snapshot)
+	var restored_a := fresh.nearest_point(NavPoint.new("world", Vector3.ZERO))
+	assert_true(restored_a.connections.has(restored_b), "Saved connections apply to a fresh graph.")
+	fresh.reset_data()
+	assert_false(restored_a.connections.has(restored_b), "Reset clears dynamic connections.")
+
+
 func test_navigator_component_uses_master_path() -> void:
 	var master := _make_master()
 	var a := master.add_point("world", Vector3.ZERO)

@@ -17,6 +17,8 @@ signal door_opened
 signal door_closed
 ## Emitted when a locked door is interacted with.
 signal door_rattled
+## Emitted with [member locked_hint] so the game can show it to the player.
+signal hint_requested(text: String)
 ## Emitted when the lock state changes.
 signal lock_state_changed(is_locked: bool)
 
@@ -149,6 +151,7 @@ func unlock() -> void:
 
 func _try_unlock(interactor_id: String) -> void:
 	door_rattled.emit()
+	hint_requested.emit(locked_hint)
 	_play_sound(locked_sound)
 
 	if key_form_id.is_empty():

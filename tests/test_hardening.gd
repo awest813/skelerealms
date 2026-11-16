@@ -418,3 +418,35 @@ func test_npc_spawn_point_uses_its_world_transform() -> void:
 	assert_eq(spawned.position, point.global_position)
 	assert_eq(spawned.world, "test_world")
 	GameInfo.world = previous_world
+
+
+func test_runtime_added_script_component_collects_components() -> void:
+	var entity := _entity("script_host")
+	var scripts := ScriptComponent.new()
+	entity.add_component(scripts)
+	var inventory := InventoryComponent.new()
+	entity.add_component(inventory)
+	await get_tree().process_frame
+	assert_true(scripts._components.has("InventoryComponent"), "Runtime-added ScriptComponents see sibling components.")
+
+
+func test_locked_interactive_objects_surface_hints() -> void:
+	var animated := AnimatedInteractiveObject.new()
+	animated.name = "animated_locked"
+	animated.starts_open = true
+	add_child_autofree(animated)
+	assert_eq(animated.interact_verb, "Close", "starts_open must set the close verb.")
+	animated.locked = true
+	var hints: Array = []
+	animated.locked_attempted.connect(func(id: String) -> void: hints.append(id))
+	animated.interact("player")
+	assert_eq(hints, ["player"], "Locked interaction is reported to the game.")
+
+	var door := SwingDoorObject.new()
+	door.name = "swing_locked"
+	door.is_locked = true
+	add_child_autofree(door)
+	var door_hints: Array = []
+	door.hint_requested.connect(func(text: String) -> void: door_hints.append(text))
+	door.interact("player")
+	assert_eq(door_hints, [door.locked_hint], "Locked doors surface their configured hint.")

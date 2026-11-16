@@ -71,7 +71,10 @@ static func find_terrabrush_node(tree: SceneTree) -> Node:
 
 
 static func _find_node_by_class_name(node: Node, class_to_find: String) -> Node:
-	if node.get_class() == class_to_find:
+	if node.get_class() == class_to_find or node.name == class_to_find:
+		return node
+	var script: Script = node.get_script() as Script
+	if script != null and String(script.get_global_name()) == class_to_find:
 		return node
 	for c in node.get_children():
 		var found := _find_node_by_class_name(c, class_to_find)
