@@ -388,6 +388,15 @@ func test_load_mismatched_id_clears_equipped() -> void:
 	assert_eq(wc.magazine_ammo, 1)
 
 
+func test_unequip_clears_saved_weapon_id() -> void:
+	var wc := _make_weapon("w_unequip_save")
+	wc.equip_weapon(_def())
+	assert_eq(wc.save()["equipped_id"], "rifle")
+	wc.unequip()
+	assert_eq(wc.get_pending_weapon_id(), &"", "Unequipping drops the pending id.")
+	assert_eq(wc.save()["equipped_id"], "", "An intentionally unequipped weapon stays unequipped on load.")
+
+
 # ── Item bridge ──────────────────────────────────────────────────────────
 
 
@@ -468,6 +477,43 @@ func test_burst_fires_fixed_count() -> void:
 		_tick(wc, ctrl, 0.15)
 	assert_signal_emit_count(ctrl, "shot_fired", 2, "Burst stops at burst_count.")
 	assert_false(ctrl.trigger_held)
+
+
+func test_burst_single_fires_once() -> void:
+	var d := _def()
+	d.fire_mode = WeaponDefinition.FireMode.BURST
+	d.burst_count = 1
+	d.magazine_size = 10
+	var wc := _make_weapon("w_burst_one")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	for i in 4:
+		_tick(wc, ctrl, 0.15)
+	assert_signal_emit_count(ctrl, "shot_fired", 1, "A one-round burst fires exactly once.")
+	assert_false(ctrl.trigger_held)
+
+
+func test_controller_setup_relinks_reload_signals() -> void:
+	var first := _make_weapon("w_relink_first")
+	first.equip_weapon(_def())
+	var second := _make_weapon("w_relink_second")
+	second.equip_weapon(_def())
+	var ctrl := _make_controller(first)
+	ctrl.setup(second)
+	for i in 2:
+		first.try_fire()
+		_clear_cooldown(first)
+		second.try_fire()
+		_clear_cooldown(second)
+	first.add_ammo(5)
+	second.add_ammo(5)
+	watch_signals(ctrl)
+	assert_true(first.start_reload())
+	assert_signal_not_emitted(ctrl, "reload_started", "The replaced component is disconnected.")
+	assert_true(second.start_reload())
+	assert_signal_emitted(ctrl, "reload_started", "The current component stays connected.")
 
 
 func test_auto_reload_on_empty() -> void:
@@ -705,6 +751,7 @@ func test_weapon_reserve_uses_linked_inventory() -> void:
 	assert_eq(wc.add_ammo(10), 10)
 	assert_eq(inv.count_ammo(&"rounds"), 10, "Reserve ammo is stored as an inventory stack.")
 	assert_eq(wc.get_reserve_ammo(), 10)
+	assert_eq(wc.reserve_ammo, 10, "The public reserve property reads the stack.")
 	assert_eq(wc.get_total_ammo(), 14)
 	wc.add_ammo(3, &"arrows")
 	assert_eq(wc.get_reserve_ammo(), 10, "Another ammo type does not change the equipped reserve.")
@@ -717,6 +764,7 @@ func test_weapon_reserve_uses_linked_inventory() -> void:
 	wc._process(1.0)
 	assert_eq(wc.get_ready_ammo(), 3)
 	assert_eq(wc.get_reserve_ammo(), 7)
+	assert_eq(wc.reserve_ammo, 7, "The public reserve property follows the stack after a reload.")
 	assert_eq(inv.count_ammo(&"rounds"), 7, "Reload consumes the inventory stack.")
 
 	inv.remove_ammo(&"rounds", 7)
@@ -760,6 +808,23 @@ func test_restore_migrates_legacy_reserve_into_inventory() -> void:
 	assert_true(wc.try_restore_equipped())
 	assert_eq(inv.count_ammo(&"rounds"), 7, "Legacy reserve is seeded into the stack.")
 	assert_eq(wc.get_reserve_ammo(), 7)
+	assert_eq(wc.get_pending_weapon_id(), &"", "A successful restore clears the pending id.")
+
+
+func test_restore_migrates_legacy_reserve_when_already_equipped() -> void:
+	_make_weapon_item("legacy_equipped", _def())
+	var parts := _make_armed_actor("legacy_pre_equipped")
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	assert_true(inv.add_to_inventory("legacy_equipped"))
+	# The host restores the same weapon before applying the save, so the live
+	# definition already matches the saved id.
+	wc.equip_weapon(_def())
+	wc.load_data({"equipped_id": "rifle", "reserve_ammo": 6, "condition": 70.0})
+	assert_true(wc.try_restore_equipped())
+	assert_eq(inv.count_ammo(&"rounds"), 6, "Legacy reserve still migrates on the live-definition path.")
+	assert_eq(wc.condition, 70.0)
+	assert_eq(wc.get_pending_weapon_id(), &"")
 
 
 func test_restore_weapon_from_equipment_slot() -> void:

@@ -72,8 +72,10 @@ weapon.get_reserve_ammo()           # reads the linked inventory stack
 
 `WeaponComponent` auto-links a sibling `InventoryComponent` in `_ready()`, or
 `link_inventory()` pins one explicitly. With no inventory it falls back to the
-standalone `reserve_ammo` counter (useful for creatures and tests). Reloads remove
-rounds from the stack, so UI, loot and weapons never disagree about carried ammo.
+standalone `reserve_ammo` counter (useful for creatures and tests). `reserve_ammo`
+is a property: reading it always returns the authoritative value for the linked
+inventory, while assigning it updates the fallback only. Reloads remove rounds
+from the stack, so UI, loot and weapons never disagree about carried ammo.
 
 ## Presentation hooks
 
@@ -102,15 +104,18 @@ game can tune or replace the behaviour without touching the framework.
 `LootDropComponent` rolls an `SKLootTable` (child or `loot_table_path`) once on
 `VitalsComponent.dies`, spawns resolved item scenes at the corpse, and drops the
 entity's `InventoryComponent` items. Currency results are emitted for the game to
-turn into pickups. `_dropped` is saved, so a restored corpse never re-rolls loot.
+turn into pickups; carried inventory currencies stay on the entity. `_dropped` is
+saved, so a restored corpse never re-rolls loot.
 
 `WeaponComponent.save()` writes the equipped id, magazine, chamber, reserve and
-condition. After `load_data()`, call `try_restore_equipped()`: it resolves the
-weapon from the entity's equipment slots or inventory through
-`WeaponDataComponent`, restores the saved runtime state, and returns false when
-the matching item is gone. Combined with the existing component save contract
-this restores the whole loop: health, ammo stacks, weapon condition, equipped
-weapon and loot-dropped state.
+condition. After `load_data()`, call `try_restore_equipped()` once the entity's
+inventory has loaded: it resolves the weapon from the entity's equipment slots or
+inventory through `WeaponDataComponent`, restores the saved runtime state, clears
+the pending id, and returns false when the matching item is gone. Legacy saves
+that kept reserve rounds only on the weapon seed the inventory stack once (an
+existing stack wins). Combined with the existing component save contract this
+restores the whole loop: health, ammo stacks, weapon condition, equipped weapon
+and loot-dropped state.
 
 ## How each genre plugs in (data only)
 
@@ -142,12 +147,14 @@ equipment → weapon; `try_restore_equipped()` bridges a save back to the item.
 
 ## Tests
 
-`tests/test_weapons.gd` — **59 tests** covering definition helpers/validation,
+`tests/test_weapons.gd` — **63 tests** covering definition helpers/validation,
 equip and ammo model, fire gating (cooldown/empty/broken/equipping/reloading),
 reload (from empty, tactical, single-shot, guards, cancel), condition wear/repair/
-damage scaling, save/load and restore-from-item, the item bridge, controller fire
-modes/ADS/recoil/spread, the puppet bridge (muzzle, exclusions, presentation,
-hitscan), inventory ammo stacks and transfer, NPC fire/reload/range decisions,
-LOS/cover blocking, suppression hold/decay, loot drop on death (once) and its
-saved flag, condition-scaled damage through `HitPipeline`, and a full combat-loop
+damage scaling, save/load and restore-from-item (including legacy reserve
+migration and the reserve property), unequip save semantics, the item bridge,
+controller fire modes (incl. single-round burst and component re-linking), ADS/
+recoil/spread, the puppet bridge (muzzle, exclusions, presentation, hitscan),
+inventory ammo stacks and transfer, NPC fire/reload/range decisions, LOS/cover
+blocking, suppression hold/decay, loot drop on death (once) and its saved flag,
+condition-scaled damage through `HitPipeline`, and a full combat-loop
 save/restore.

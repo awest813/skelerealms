@@ -47,9 +47,16 @@ func _init() -> void:
 	name = "WeaponController"
 
 
-## Link the controller to a weapon component.
+## Link the controller to a weapon component. Re-linking disconnects the
+## previous component so reload signals are not emitted twice.
 func setup(component: WeaponComponent) -> void:
+	var previous := weapon_component
 	weapon_component = component
+	if previous != null and previous != component and is_instance_valid(previous):
+		if previous.reload_started.is_connected(reload_started.emit):
+			previous.reload_started.disconnect(reload_started.emit)
+		if previous.reload_finished.is_connected(reload_finished.emit):
+			previous.reload_finished.disconnect(reload_finished.emit)
 	if weapon_component:
 		if not weapon_component.reload_started.is_connected(reload_started.emit):
 			weapon_component.reload_started.connect(reload_started.emit)
@@ -96,6 +103,8 @@ func pull_trigger() -> void:
 			if weapon_component.can_fire():
 				_release_shot()
 				_burst_remaining -= 1
+			if _burst_remaining <= 0:
+				trigger_held = false
 		WeaponDefinition.FireMode.FULL_AUTO:
 			if weapon_component.can_fire():
 				_release_shot()

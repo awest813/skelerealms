@@ -128,7 +128,7 @@ func _get_shooter() -> Node3D:
 	if controller != null and controller.weapon_component != null:
 		var entity := controller.weapon_component.parent_entity
 		if entity != null:
-			var psc := entity.get_component("PuppetSpawnerComponent") as PuppetSpawnerComponent
+			var psc := entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
 			if psc and psc.puppet is Node3D:
 				return psc.puppet as Node3D
 	return null

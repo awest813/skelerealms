@@ -47,11 +47,15 @@ var equipped: WeaponDefinition = null
 var magazine_ammo: int = 0
 ## Whether a round is chambered / nocked and ready to fire.
 var chambered: bool = false
-## Reserve ammunition carried (abstract count; see [method add_ammo]).
-## When [member inventory] is linked this is a legacy cache; the authoritative
-## count is the linked inventory's stack for the equipped [member
-## WeaponDefinition.ammo_type], read through [method get_reserve_ammo].
-var reserve_ammo: int = 0
+## Reserve ammunition carried. When [member inventory] is linked this reads the
+## inventory's stack for the equipped [member WeaponDefinition.ammo_type],
+## otherwise it is the standalone fallback counter. Assigning updates the
+## fallback only. Read it through [method get_reserve_ammo] for either case.
+var reserve_ammo: int:
+	get:
+		return get_reserve_ammo()
+	set(value):
+		_reserve_ammo_fallback = maxi(value, 0)
 ## Current condition/durability.
 var condition: float = 0.0
 ## Optional inventory that owns reserve ammo as quantity-based stacks. Linked
@@ -63,6 +67,9 @@ var _state: WeaponState = WeaponState.READY
 var _reload_timer: float = 0.0
 var _shot_cooldown: float = 0.0
 var _equip_timer: float = 0.0
+## Backing value for the [member reserve_ammo] property while no inventory is
+## linked.
+var _reserve_ammo_fallback: int = 0
 ## Weapon id restored from a save, awaiting re-resolution by the host.
 var _pending_weapon_id: StringName = &""
 
@@ -74,7 +81,7 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	if inventory == null and parent_entity:
-		inventory = parent_entity.get_component("InventoryComponent") as InventoryComponent
+		inventory = parent_entity.get_node_or_null("InventoryComponent") as InventoryComponent
 
 
 ## Route reserve ammo through an [InventoryComponent]. Passing null unpins the
@@ -88,7 +95,7 @@ func link_inventory(inv: InventoryComponent) -> void:
 func get_reserve_ammo() -> int:
 	if inventory != null and equipped != null and equipped.uses_ammo():
 		return inventory.count_ammo(equipped.ammo_type)
-	return reserve_ammo
+	return _reserve_ammo_fallback
 
 
 func _process(delta: float) -> void:
@@ -138,7 +145,7 @@ func equip_from_item(item_ref: StringName, loaded: bool = true) -> bool:
 	var e := SKEntityManager.instance.get_entity(item_ref) if SKEntityManager.instance else null
 	if not e:
 		return false
-	var ic := e.get_component("ItemComponent") as ItemComponent
+	var ic := e.get_node_or_null("ItemComponent") as ItemComponent
 	if not ic:
 		return false
 	var wd := ic.get_component("WeaponDataComponent") as WeaponDataComponent
@@ -152,11 +159,13 @@ func unequip() -> void:
 	if equipped == null:
 		return
 	equipped = null
+	_pending_weapon_id = &""
 	magazine_ammo = 0
 	chambered = false
 	_state = WeaponState.READY
 	_reload_timer = 0.0
 	_shot_cooldown = 0.0
+	_equip_timer = 0.0
 	dirty = true
 	weapon_unequipped.emit()
 
@@ -192,10 +201,6 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 		type = equipped.ammo_type
 	if inventory != null and type != &"":
 		var added := inventory.add_ammo(type, amount)
-		# Keep the legacy cache useful for direct readers of reserve_ammo, but
-		# only when the ammo belongs to the equipped weapon.
-		if equipped != null and equipped.ammo_type == type:
-			reserve_ammo = inventory.count_ammo(type)
 		dirty = true
 		return added
 	reserve_ammo += amount
@@ -363,6 +368,7 @@ func load_data(data: Dictionary) -> void:
 	_state = WeaponState.READY
 	_reload_timer = 0.0
 	_shot_cooldown = 0.0
+	_equip_timer = 0.0
 	dirty = false
 
 
@@ -373,15 +379,19 @@ func get_pending_weapon_id() -> StringName:
 
 ## Re-resolve the saved weapon id against this entity's equipment/inventory
 ## items and restore its saved magazine, chamber and condition. Call this after
-## [method load_data] once the entity's items exist. Returns true when a matching
-## weapon item was found (or the live definition already matches).
+## [method load_data] and after the entity's [InventoryComponent] has loaded.
+## Returns true when a matching weapon item was found (or the live definition
+## already matches). Clears the pending id on success.
 func try_restore_equipped() -> bool:
 	if _pending_weapon_id == &"":
 		return false
 	if equipped != null and equipped.id == _pending_weapon_id:
+		_seed_legacy_reserve(_reserve_ammo_fallback)
+		_pending_weapon_id = &""
 		_state = WeaponState.READY
 		_equip_timer = 0.0
 		_shot_cooldown = 0.0
+		dirty = false
 		return true
 	var item_ref := _find_weapon_item(_pending_weapon_id)
 	if item_ref == &"":
@@ -390,19 +400,11 @@ func try_restore_equipped() -> bool:
 	# stash it and put it back after the definition is resolved.
 	var saved_magazine := magazine_ammo
 	var saved_chambered := chambered
-	var saved_reserve := reserve_ammo
+	var saved_reserve := _reserve_ammo_fallback
 	var saved_condition := condition
 	if not equip_from_item(item_ref, false):
 		return false
-	# Legacy saves predating inventory ammo stacks carried reserve rounds only
-	# on the weapon. Seed the (empty) stack once so those saves do not lose ammo.
-	if (
-		inventory != null
-		and equipped.uses_ammo()
-		and saved_reserve > 0
-		and inventory.count_ammo(equipped.ammo_type) == 0
-	):
-		inventory.add_ammo(equipped.ammo_type, saved_reserve)
+	_seed_legacy_reserve(saved_reserve)
 	magazine_ammo = saved_magazine
 	chambered = saved_chambered
 	reserve_ammo = saved_reserve
@@ -410,8 +412,22 @@ func try_restore_equipped() -> bool:
 	_state = WeaponState.READY
 	_equip_timer = 0.0
 	_shot_cooldown = 0.0
+	_pending_weapon_id = &""
 	dirty = false
 	return true
+
+
+## Legacy saves stored reserve rounds only on the weapon. Seed the (empty)
+## linked inventory stack once so those saves do not lose ammo. New saves already
+## carry the stack, so an existing stack wins.
+func _seed_legacy_reserve(saved_reserve: int) -> void:
+	if saved_reserve <= 0 or inventory == null or equipped == null:
+		return
+	if not equipped.uses_ammo():
+		return
+	if inventory.count_ammo(equipped.ammo_type) > 0:
+		return
+	inventory.add_ammo(equipped.ammo_type, saved_reserve)
 
 
 ## Find an owned item (equipped or carried) whose WeaponDataComponent matches
@@ -419,7 +435,7 @@ func try_restore_equipped() -> bool:
 func _find_weapon_item(weapon_id: StringName) -> StringName:
 	if parent_entity == null:
 		return &""
-	var eq := parent_entity.get_component("EquipmentComponent") as EquipmentComponent
+	var eq := parent_entity.get_node_or_null("EquipmentComponent") as EquipmentComponent
 	if eq:
 		for slot: StringName in eq.equipment_slot:
 			var ref: Variant = eq.equipment_slot[slot]
@@ -427,7 +443,7 @@ func _find_weapon_item(weapon_id: StringName) -> StringName:
 				return StringName(ref)
 	var inv := inventory
 	if inv == null:
-		inv = parent_entity.get_component("InventoryComponent") as InventoryComponent
+		inv = parent_entity.get_node_or_null("InventoryComponent") as InventoryComponent
 	if inv:
 		for ref: StringName in inv.inventory:
 			if _item_is_weapon(ref, weapon_id):
@@ -442,7 +458,7 @@ func _item_is_weapon(item_ref: StringName, weapon_id: StringName) -> bool:
 	var e := manager.get_entity(item_ref)
 	if e == null:
 		return false
-	var ic := e.get_component("ItemComponent") as ItemComponent
+	var ic := e.get_node_or_null("ItemComponent") as ItemComponent
 	if ic == null:
 		return false
 	var wd := ic.get_component("WeaponDataComponent") as WeaponDataComponent

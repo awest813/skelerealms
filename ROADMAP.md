@@ -800,8 +800,8 @@ integration guide.
   inventory, reports currencies, and persists its dropped flag across saves.
 - `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
   `damage_scale` (backward compatible).
-- **Verification** — 59 tests in `tests/test_weapons.gd`; full suite
-  **548 tests / 1,962 assertions passing**, exit code 0, zero leaks.
+- **Verification** — 63 tests in `tests/test_weapons.gd`; full suite
+  **552 tests / 1,980 assertions passing**, exit code 0, zero leaks.
 
 ### ~~12C  Teardown cleanup~~ ✅
 The suite is now **completely leak-free**: 0 retained resources (was 124) and 0

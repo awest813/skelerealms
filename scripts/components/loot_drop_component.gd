@@ -10,6 +10,8 @@ extends SKEntityComponent
 ##
 ## Currency results are surfaced through [signal loot_dropped] so the game can
 ## create its own pickups — the framework does not assume a currency model.
+## Carried [member InventoryComponent.currencies] stay on the entity; only the
+## loot table's currency results are reported.
 ##
 ## [member _dropped] is saved, so restoring a save never re-rolls a corpse.
 
@@ -75,7 +77,7 @@ func drop_loot() -> bool:
 				dropped.append(existing)
 
 	if drop_inventory and manager and parent_entity:
-		var inv := parent_entity.get_component("InventoryComponent") as InventoryComponent
+		var inv := parent_entity.get_node_or_null("InventoryComponent") as InventoryComponent
 		if inv:
 			for ref: StringName in inv.inventory.duplicate():
 				if ref == &"":
@@ -100,7 +102,7 @@ func was_dropped() -> bool:
 func _get_vitals() -> VitalsComponent:
 	if parent_entity == null:
 		return null
-	return parent_entity.get_component("VitalsComponent") as VitalsComponent
+	return parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent
 
 
 func _get_loot_table() -> SKLootTable:
