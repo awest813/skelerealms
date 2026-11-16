@@ -25,6 +25,7 @@ static func resolve_hit(
 	action:CombatAction,
 	offender_name:String,
 	source_weapon:StringName = &"",
+	damage_scale:float = 1.0,
 ) -> HitResult:
 	var target_entity := SKEntityManager.instance.get_entity(hurtbox.owner_entity_ref)
 	if not target_entity:
@@ -43,6 +44,9 @@ static func resolve_hit(
 
 	# Build damage packet
 	var packet := action.build_damage_packet(offender_name, source_weapon)
+	if not is_equal_approx(damage_scale, 1.0):
+		for key in packet.damage_effects:
+			packet.damage_effects[key] *= damage_scale
 
 	# Block check — blocked hits still deal reduced damage and poise damage.
 	var is_blocked := combatant != null and combatant.blocking
@@ -103,6 +107,7 @@ static func resolve_hitscan(
 	offender_name:String,
 	source_weapon:StringName = &"",
 	exclude:Array[RID] = [],
+	damage_scale:float = 1.0,
 ) -> HitResult:
 	var to := from + direction * action.hitscan_range
 	var query := PhysicsRayQueryParameters3D.create(from, to)
@@ -126,13 +131,16 @@ static func resolve_hitscan(
 		# leak because queue_free() is a no-op on orphan nodes.
 		var temp_hitbox := SKHitbox.new()
 		temp_hitbox.owner_entity_ref = StringName(offender_name)
-		var hit_result := resolve_hit(temp_hitbox, collider as SKHurtbox, action, offender_name, source_weapon)
+		var hit_result := resolve_hit(temp_hitbox, collider as SKHurtbox, action, offender_name, source_weapon, damage_scale)
 		temp_hitbox.free()
 		return hit_result
 
 	# If we hit a damageable world object, apply damage directly
 	if collider.has_method("damage"):
 		var packet := action.build_damage_packet(offender_name, source_weapon)
+		if not is_equal_approx(damage_scale, 1.0):
+			for key in packet.damage_effects:
+				packet.damage_effects[key] *= damage_scale
 		collider.damage(packet)
 		return HitResult.LANDED
 

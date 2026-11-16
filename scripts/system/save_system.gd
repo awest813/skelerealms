@@ -28,7 +28,15 @@ const SAVE_SCHEMA_VERSION: int = 2
 signal save_complete
 ## Called when the loading process is complete. See [signal save_complete].
 signal load_complete
+## Called when a save fails its checksum. [param path] is the file path, or
+## "<snapshot>" when a bare dictionary was passed to [method restore_snapshot].
+signal save_corrupted(path: String)
 
+
+## When true (default), a checksum mismatch rejects the save instead of
+## restoring data known to be inconsistent. Set false for legacy lenient
+## loading (warn and continue).
+@export var strict_integrity: bool = true
 
 ## Registered migration functions. Key is the version to migrate FROM (int -> Callable).
 ## Each callable receives a Dictionary and returns the migrated Dictionary.
@@ -59,6 +67,9 @@ func register_migration(from_version: int, migration: Callable) -> void:
 func save(slot_name: String = "") -> void:
 	if _saving or GameInfo.is_loading:
 		push_warning("SaveSystem: save() called during a save or world transition. Ignoring.")
+		return
+	if not slot_name.is_empty() and not _valid_slot_name(slot_name):
+		push_error("SaveSystem: invalid save slot name '%s'. Use letters, digits, '_' or '-'." % slot_name)
 		return
 	_saving = true
 
@@ -128,6 +139,16 @@ func save(slot_name: String = "") -> void:
 		push_error("SaveSystem: Failed to open saves directory for rename operation.")
 		_saving = false
 		return
+	# Keep the previous known-good save as a one-generation backup so a
+	# corrupted slot can be recovered by load_game(). Only back up a file
+	# that still passes integrity, so corruption never overwrites a good backup.
+	var final_path := "user://saves/%s" % file_name
+	if FileAccess.file_exists(final_path):
+		var previous := _read_save_file(final_path)
+		if not previous.is_empty() and _checksum_valid(previous):
+			var backup_err := dir.copy_absolute(final_path, final_path + ".bak")
+			if backup_err != OK:
+				push_warning("SaveSystem: could not write backup for '%s' (error %d)." % [file_name, backup_err])
 	var err := dir.rename(tmp_name, file_name)
 	if err != OK:
 		push_error("SaveSystem: Failed to rename '%s' to '%s' (error %d)." % [tmp_name, file_name, err])
@@ -147,21 +168,63 @@ func load_most_recent() -> void:
 		load_game(most_recent.unwrap())
 
 
-## Load a game from a filepath.
+## Load a game from a filepath. If the primary file is missing, unparseable,
+## or fails its checksum, falls back to the slot's one-generation backup
+## ([code]<path>.bak[/code]) written by [method save].
 func load_game(path:String) -> bool:
 	if GameInfo.is_loading:
 		return false
-	var file = FileAccess.open(path, FileAccess.READ) # open file
-	if not file:
-		push_error("SaveSystem: Failed to open save file '%s'." % path)
-		return false
-	var data_blob:String = file.get_as_text() # read file
-	var save_data:Dictionary = _deserialize(data_blob) # parse data
-	if save_data.is_empty():
-		push_error("SaveSystem: Failed to parse save file '%s'." % path)
-		return false
+	var save_data := _read_save_file(path)
+	if not save_data.is_empty() and _checksum_valid(save_data):
+		return restore_snapshot(save_data)
 
-	return restore_snapshot(save_data)
+	# Primary failed — report why, then try the backup.
+	if save_data.is_empty():
+		push_error("SaveSystem: Failed to open or parse save file '%s'." % path)
+	else:
+		push_error("SaveSystem: Checksum mismatch. Save '%s' is corrupted." % path)
+		save_corrupted.emit(path)
+	var backup_path := path + ".bak"
+	if FileAccess.file_exists(backup_path):
+		var backup_data := _read_save_file(backup_path)
+		if not backup_data.is_empty() and _checksum_valid(backup_data):
+			push_warning("SaveSystem: recovered '%s' from backup '%s'." % [path, backup_path])
+			return restore_snapshot(backup_data)
+		push_error("SaveSystem: backup '%s' is also unreadable or corrupted." % backup_path)
+	return false
+
+
+## Read and parse a save file. Returns an empty Dictionary on any failure.
+func _read_save_file(path:String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file:
+		return {}
+	return _deserialize(file.get_as_text())
+
+
+## Whether a snapshot's embedded checksum (if any) matches its contents.
+## Saves without a checksum (legacy) pass. The saver has only ever produced
+## two serializations (compact or tab-indented, both sorted/full-precision),
+## so both are tried — toggling skelerealms/savegame_indents can never
+## invalidate an intact save.
+func _checksum_valid(data:Dictionary) -> bool:
+	if not data.has("checksum"):
+		return true
+	var check_data: Dictionary = data.duplicate(true)
+	check_data.erase("checksum")
+	var stored := str(data["checksum"])
+	if _compute_checksum(JSON.stringify(check_data, "", true, true)) == stored:
+		return true
+	return _compute_checksum(JSON.stringify(check_data, "\t", true, true)) == stored
+
+
+## Slot names must be non-empty and filesystem-safe (no path separators).
+func _valid_slot_name(slot_name:String) -> bool:
+	if slot_name.is_empty() or slot_name.length() > 64:
+		return false
+	var regex := RegEx.new()
+	regex.compile("^[A-Za-z0-9_-]+$")
+	return regex.search(slot_name) != null
 
 
 ## Restore an already prepared snapshot. Scene coordination belongs to the host.
@@ -173,15 +236,14 @@ func restore_snapshot(save_data: Dictionary) -> bool:
 		push_error("SaveSystem: Invalid or unsupported save structure.")
 		return false
 
-	# Validate checksum if present
-	if save_data.has("checksum"):
-		var stored_checksum: String = save_data["checksum"]
-		# Recompute without the checksum field
-		var check_data: Dictionary = save_data.duplicate(true)
-		check_data.erase("checksum")
-		var actual_checksum := _compute_checksum(_serialize(check_data))
-		if actual_checksum != stored_checksum:
-			push_warning("SaveSystem: Checksum mismatch. Save may be corrupted (expected %s, got %s)." % [stored_checksum, actual_checksum])
+	# Validate checksum if present. Strict mode (default) refuses to restore
+	# data known to be inconsistent; lenient mode warns and continues.
+	if save_data.has("checksum") and not _checksum_valid(save_data):
+		save_corrupted.emit("<snapshot>")
+		if strict_integrity:
+			push_error("SaveSystem: Checksum mismatch. Refusing to restore corrupted snapshot (strict_integrity).")
+			return false
+		push_warning("SaveSystem: Checksum mismatch. Save may be corrupted; restoring anyway (strict_integrity disabled).")
 
 	# Apply migrations if needed
 	save_data = _apply_migrations(save_data)
@@ -256,6 +318,9 @@ func _valid_snapshot(data: Dictionary) -> bool:
 
 ## Load a named save slot. Convenience wrapper around [method load_game].
 func load_slot(slot_name: String) -> bool:
+	if not _valid_slot_name(slot_name):
+		push_error("SaveSystem: invalid save slot name '%s'." % slot_name)
+		return false
 	var path := "user://saves/%s.dat" % slot_name
 	if not FileAccess.file_exists(path):
 		return false
@@ -263,11 +328,14 @@ func load_slot(slot_name: String) -> bool:
 
 
 ## List all save files. Returns an array of filenames (without path prefix).
+## Only completed .dat slots are listed; .tmp writes and .bak backups are not.
 func list_saves() -> Array[String]:
 	var saves: Array[String] = []
 	if not DirAccess.dir_exists_absolute("user://saves/"):
 		return saves
-	saves.append_array(DirAccess.get_files_at("user://saves/"))
+	for file_name in DirAccess.get_files_at("user://saves/"):
+		if file_name.ends_with(".dat"):
+			saves.append(file_name)
 	return saves
 
 

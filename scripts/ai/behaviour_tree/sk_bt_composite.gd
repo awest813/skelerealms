@@ -24,8 +24,8 @@ func _rebuild_leaves() -> void:
 
 func _get_configuration_warnings() -> PackedStringArray:
 	var warnings: PackedStringArray = []
-	if not (get_parent() is SKBTComposite or get_parent() is SKBTRoot or get_parent() is SKBTDecorator):
-		warnings.append("SKBTComposite must be a child of SKBTComposite, SKBTDecorator, or SKBTRoot.")
+	if not (get_parent() is SKBTNode or get_parent() is SKBTRoot):
+		warnings.append("SKBTComposite must be a child of SKBTNode or SKBTRoot.")
 	if get_child_count() == 0:
 		warnings.append("SKBTComposite must have at least one child.")
 	return warnings

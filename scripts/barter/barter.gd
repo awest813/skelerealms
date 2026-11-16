@@ -142,9 +142,15 @@ func accept_barter(selling_modifier:float, buying_modifier:float, currency: Stri
 	if current_transaction.customer.currencies.get(currency, 0) + total < 0: # plus because if buying the total will be negative flow to customer
 		return false
 
-	# Add total
-	current_transaction.vendor.remove_money(total, currency)
-	current_transaction.customer.add_money(total, currency)
+	# Move the balance in the correct direction with an atomic transfer.
+	# A positive total flows vendor -> customer (customer sold more);
+	# a negative total flows customer -> vendor (customer bought more).
+	if total > 0:
+		if not current_transaction.vendor.transfer_money_to(current_transaction.customer, total, currency):
+			return false
+	elif total < 0:
+		if not current_transaction.customer.transfer_money_to(current_transaction.vendor, -total, currency):
+			return false
 
 	# Move items
 	#? Could optimize

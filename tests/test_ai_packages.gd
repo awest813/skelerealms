@@ -215,6 +215,7 @@ func test_validate_and_save() -> void:
 	assert_eq(str(issues[0]["type"]), "duplicate_package", "Issue must be typed.")
 	pack.evaluate()
 	var fresh := PackageComponent.new()
+	autofree(fresh)
 	fresh.packages = pack.packages
 	fresh.load_data(pack.save())
 	assert_eq(fresh.active_package.id, pack.active_package.id, "Active package must persist.")

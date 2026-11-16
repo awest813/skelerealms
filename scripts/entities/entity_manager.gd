@@ -133,13 +133,34 @@ func add_entity(scene: PackedScene) -> SKEntity:
 	if not e:
 		push_error("add_entity: Scene at path '%s' did not produce a valid entity." % scene.resource_path)
 		return null
-	
+
 	if not e.unique:
-		var valid: bool = false 
+		var valid: bool = false
 		var new_id: String = ""
 		while not valid:
 			new_id = SKIDGenerator.generate_id()
 			valid = not entities.has(new_id)
-			e.generate.call_deferred()
 		e.name = new_id
+		e.generate.call_deferred()
 	return _add_entity_raw(e)
+
+
+## Instantiate a fresh entity from a registered template (form id) and return
+## its new RefID. Returns [code]&""[/code] when the form is unknown, the scene
+## cannot be loaded, or instantiation fails. Used by crafting and any other
+## system that produces items from form ids.
+func create_entity(form_id: StringName) -> StringName:
+	if form_id == &"":
+		return &""
+	var path := get_disk_data_for_entity(form_id)
+	if path.is_empty():
+		push_warning("create_entity: no disk asset registered for form '%s'." % form_id)
+		return &""
+	var scene := ResourceLoader.load(path) as PackedScene
+	if not scene:
+		push_error("create_entity: failed to load scene '%s' for form '%s'." % [path, form_id])
+		return &""
+	var e := add_entity(scene)
+	if not e:
+		return &""
+	return e.name

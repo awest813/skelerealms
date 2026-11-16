@@ -81,6 +81,8 @@ Skelerealms is inspired by Creation Engine, but aims to tackle many of its short
 - [Thread-Safety Review](architecture/thread_safety.md)
 - [API Stability](architecture/api_stability.md)
 - [Migration Tooling](architecture/migration_tooling.md)
+- [Milestone 1 Repairs (stability audit)](architecture/milestone1_repairs.md)
+- [Weapon Framework (genre-agnostic)](architecture/weapon_framework.md)
 
 
 ## Project Status

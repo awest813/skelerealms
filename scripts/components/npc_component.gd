@@ -204,6 +204,7 @@ func _ready() -> void:
 		if not module is AIModule:
 			continue
 		modules.append(module)
+	ai_modules = modules # tracked so _exit_tree can run each module's _clean_up
 
 	_nav_component = parent_entity.get_component("NavigatorComponent") as NavigatorComponent
 	# Puppet manager component.
@@ -533,6 +534,8 @@ func get_relationship_with(ref_id:String) -> Option:
 ## Determines the opinion of some entity. See the tutorial in the class docs for a more in-depth look at NPC opinions.
 func determine_opinion_of(id:StringName) -> float:
 	var e:SKEntity = SKEntityManager.instance.get_entity(id)
+	if not e:
+		return 0.0 # unknown entity — neutral
 
 	if not threatening_enemy_types.any(func(x:String): return e.has_component(x)): # if it doesn't have any components that are marked as threatening, return neutral.
 		return 0

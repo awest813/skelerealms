@@ -36,6 +36,8 @@ signal craft_failed(recipe: SKRecipe, reason: StringName, crafter: SKEntity)
 
 ## Attempt to craft [param recipe_id]. Returns [code]true[/code] on success.
 ## [param crafter] must have an [InventoryComponent].
+## The craft is transactional: ingredients are only consumed after the output
+## is validated, and any failure rolls back so materials are never lost.
 func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 	var recipe := get_recipe(recipe_id)
 	if not recipe:
@@ -60,11 +62,51 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 		_on_craft_fail(recipe, crafter)
 		return false
 
-	# Consume ingredients
-	_consume_ingredients(recipe, inventory)
+	# Validate the output BEFORE consuming anything.
+	if not SKEntityManager.instance:
+		craft_failed.emit(recipe, &"no_entity_manager", crafter)
+		_on_craft_fail(recipe, crafter)
+		return false
+	if recipe.output_item == &"" or recipe.output_count <= 0:
+		craft_failed.emit(recipe, &"invalid_output", crafter)
+		_on_craft_fail(recipe, crafter)
+		return false
+	if SKEntityManager.instance.get_disk_data_for_entity(recipe.output_item).is_empty():
+		craft_failed.emit(recipe, &"unknown_output", crafter)
+		_on_craft_fail(recipe, crafter)
+		return false
 
-	# Spawn output items and add to crafter's inventory
-	_deliver_output(recipe, crafter, inventory)
+	# Consume ingredients, remembering what was taken so we can roll back.
+	var consumed := _consume_ingredients(recipe, inventory)
+	if not _consumed_all(recipe, consumed):
+		_rollback_consumed(consumed, inventory)
+		craft_failed.emit(recipe, &"missing_ingredients", crafter)
+		_on_craft_fail(recipe, crafter)
+		return false
+
+	# Spawn output items and add to crafter's inventory.
+	var delivered: Array[StringName] = []
+	var ok := true
+	for i in recipe.output_count:
+		var new_id: StringName = SKEntityManager.instance.create_entity(recipe.output_item)
+		if new_id == &"":
+			ok = false
+			break
+		if not inventory.add_to_inventory(new_id):
+			SKEntityManager.instance.remove_entity(new_id)
+			ok = false
+			break
+		delivered.append(new_id)
+
+	if not ok:
+		# Roll back: remove partial outputs and restore every ingredient.
+		for id in delivered:
+			inventory.remove_from_inventory(id)
+			SKEntityManager.instance.remove_entity(id)
+		_rollback_consumed(consumed, inventory)
+		craft_failed.emit(recipe, &"output_failed", crafter)
+		_on_craft_fail(recipe, crafter)
+		return false
 
 	craft_succeeded.emit(recipe, crafter)
 	_on_craft_success(recipe, crafter)
@@ -102,7 +144,10 @@ func _on_craft_fail(_recipe: SKRecipe, _crafter: SKEntity) -> void:
 	pass
 
 
-func _consume_ingredients(recipe: SKRecipe, inventory: InventoryComponent) -> void:
+## Remove the recipe's ingredients from [param inventory].
+## Returns the RefIDs actually removed, for rollback.
+func _consume_ingredients(recipe: SKRecipe, inventory: InventoryComponent) -> Array[String]:
+	var removed: Array[String] = []
 	for form_id: StringName in recipe.ingredients:
 		var needed: int = recipe.ingredients[form_id]
 		var consumed := 0
@@ -116,14 +161,27 @@ func _consume_ingredients(recipe: SKRecipe, inventory: InventoryComponent) -> vo
 				consumed += 1
 		for ref_id in to_remove:
 			inventory.remove_from_inventory(ref_id)
+			removed.append(ref_id)
+	return removed
 
 
-func _deliver_output(recipe: SKRecipe, crafter: SKEntity, inventory: InventoryComponent) -> void:
-	if not SKEntityManager.instance:
-		push_warning("SKCraftingStation: SKEntityManager not available; cannot deliver output for recipe '%s'." % recipe.id)
-		return
-	for i in recipe.output_count:
-		# Instantiate the output entity from its template (form_id == scene file name).
-		var new_id: StringName = SKEntityManager.instance.create_entity(recipe.output_item)
-		if new_id != &"":
-			inventory.add_to_inventory(new_id)
+## Whether every ingredient quantity was actually consumed.
+func _consumed_all(recipe: SKRecipe, consumed: Array[String]) -> bool:
+	for form_id: StringName in recipe.ingredients:
+		var needed: int = recipe.ingredients[form_id]
+		var found := 0
+		for ref_id in consumed:
+			var entity := SKEntityManager.instance.get_entity(StringName(ref_id)) if SKEntityManager.instance else null
+			if entity and entity.form_id == form_id:
+				found += 1
+		if found < needed:
+			return false
+	return true
+
+
+## Return consumed ingredients to the inventory after a failed craft.
+## Ingredient entities still exist (only their inventory slot was removed),
+## so re-adding the same RefIDs fully restores the prior state.
+func _rollback_consumed(consumed: Array[String], inventory: InventoryComponent) -> void:
+	for ref_id in consumed:
+		inventory.add_to_inventory(ref_id)

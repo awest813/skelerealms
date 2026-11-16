@@ -132,44 +132,57 @@ func _process(delta:float) -> void:
 
 
 ## Move this to another inventory. Adds and removes the item from the inventories.
+## Validates the destination before committing; an invalid destination drops
+## the item into the world rather than losing it.
 func move_to_inventory(refID:StringName) -> void:
+	var mgr := SKEntityManager.instance
+	if not mgr:
+		push_error("ItemComponent: SKEntityManager not available; cannot move item '%s'." % parent_entity.name)
+		return
 	# remove from inventory if we are in one
 	if in_inventory:
-		SKEntityManager.instance\
-			.get_entity(contained_inventory)\
-			.get_component("InventoryComponent")\
-			.remove_from_inventory(parent_entity.name)
-	
+		var source := mgr.get_entity(contained_inventory)
+		var source_ic := source.get_component("InventoryComponent") as InventoryComponent if source else null
+		if source_ic:
+			source_ic.remove_from_inventory(parent_entity.name)
+
 	# drop if moved to inventory is empty
-	if refID == "":
+	if refID == &"":
 		drop()
 		return
-	
-	# add to new inventory
-	SKEntityManager.instance\
-		.get_entity(refID)\
-		.get_component("InventoryComponent")\
-		.add_to_inventory(parent_entity.name)
-	
+
+	# validate the destination before committing
+	var target := mgr.get_entity(refID)
+	var target_ic := target.get_component("InventoryComponent") as InventoryComponent if target else null
+	if not target_ic:
+		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
+		drop()
+		return
+	if not target_ic.add_to_inventory(parent_entity.name):
+		push_warning("ItemComponent: inventory '%s' refused item '%s'; dropping instead." % [refID, parent_entity.name])
+		drop()
+		return
+
 	contained_inventory = refID
-	
-	if in_inventory:
+
+	if in_inventory and psc:
 		psc.despawn()
 
 
 ## Drop this on the ground.
 func drop() -> void:
-	var e:SKEntity = SKEntityManager.instance.get_entity(contained_inventory)
+	var e:SKEntity = SKEntityManager.instance.get_entity(contained_inventory) if contained_inventory != NONE else null
 	# Use the entity's forward direction (-Z in Godot) for drop direction
-	var drop_forward := -Basis(e.quaternion).z.normalized()
+	var drop_forward := -Basis(e.quaternion).z.normalized() if e else -Basis(parent_entity.quaternion).z.normalized()
 	# This whole bit is genericizing dropping the item in front of the player. It's meant to be used with the player, it should work with anything with a puppet.
 	if in_inventory:
-		SKEntityManager.instance.get_entity(contained_inventory)\
-			.get_component(&"InventoryComponent")\
-			.remove_from_inventory(parent_entity.name)
+		var container := SKEntityManager.instance.get_entity(contained_inventory)
+		var container_ic := container.get_component(&"InventoryComponent") if container else null
+		if container_ic:
+			container_ic.remove_from_inventory(parent_entity.name)
 
 	# raycast in front of puppet if possible to do wall check
-	if e.in_scene and psc:
+	if e and e.in_scene and psc:
 		if psc.puppet:
 			# construct raycast
 			var from = parent_entity.position + Vector3(0, 1.5, 0)
@@ -198,7 +211,8 @@ func drop() -> void:
 	parent_entity.position = parent_entity.position + Vector3(0, 1.5, 0)
 
 	contained_inventory = NONE
-	psc.spawn()
+	if psc:
+		psc.spawn()
 
 
 ## Interact with this item. Called from [InteractiveComponent].

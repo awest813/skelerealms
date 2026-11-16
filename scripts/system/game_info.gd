@@ -217,7 +217,7 @@ func load_data(data:Dictionary) -> void:
 
 
 func reset_data() -> void: # this should never happen but just in case
-	world_time = _default_world_time()
+	world_time.assign(_default_world_time())
 	continuity_flags = {}
 	world = &"init"
 

@@ -18,7 +18,7 @@ func _ready() -> void:
 
 func equip(item:StringName, slot:StringName, silent:bool = false) -> bool:
 	# Get component
-	var e = SKEntityManager.instance.get_entity(item)
+	var e = SKEntityManager.instance.get_entity(item) if SKEntityManager.instance else null
 	if not e:
 		return false
 	# Get item component
@@ -32,6 +32,14 @@ func equip(item:StringName, slot:StringName, silent:bool = false) -> bool:
 	# Check slot validity
 	if not (ec as EquippableDataComponent).valid_slots.has(slot):
 		return false
+	# Ownership: an actor that carries an inventory may only equip items it
+	# holds. Actors without an InventoryComponent (e.g. creatures with default
+	# gear) are exempt.
+	if parent_entity:
+		var owner_ic := parent_entity.get_component("InventoryComponent") as InventoryComponent
+		if owner_ic and not owner_ic.has_item(item):
+			push_warning("EquipmentComponent: '%s' cannot equip '%s' — item not in its inventory." % [parent_entity.name, item])
+			return false
 	# Unequip if already in slot so we ca nput it in a new slot
 	unequip_item(item)
 

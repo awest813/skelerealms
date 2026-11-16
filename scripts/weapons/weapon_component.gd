@@ -1,0 +1,339 @@
+class_name WeaponComponent
+extends SKEntityComponent
+## Runtime weapon state for an entity (player or NPC), genre-agnostic.
+##
+## Tracks the equipped [WeaponDefinition] and its live state: magazine and
+## chambered ammunition, reserve ammo, condition/durability, reload timing and
+## shot cooldown. It does [b]not[/b] resolve hits or read input — that is the
+## [WeaponController]'s job. Firing emits [signal fired] with the weapon's
+## [CombatAction]; the controller (or an AI module) delivers the hit through
+## [HitPipeline].
+##
+## Ammunition model:
+## [br]- Magazine weapons hold [member magazine_ammo] in the magazine plus one
+##   [member chambered] round (the "+1"). Firing consumes the chambered round and
+##   chambers the next from the magazine.
+## [br]- Single-shot weapons (magazine size 0) chamber directly from the reserve
+##   on reload.
+## [br]- Ammo-less weapons (melee, spell focus) ignore all ammo state.
+
+
+## Outcome of a [method try_fire] call.
+enum FireResult {
+	FIRED,      ## A shot was released.
+	NO_WEAPON,  ## Nothing equipped.
+	EQUIPPING,  ## Still swapping to the weapon.
+	RELOADING,  ## A reload is in progress.
+	COOLDOWN,   ## Shot interval has not elapsed.
+	EMPTY,      ## No chambered round (dry fire).
+	BROKEN,     ## Condition reached zero.
+}
+
+## Internal weapon state.
+enum WeaponState { READY, RELOADING, EQUIPPING }
+
+signal weapon_equipped(definition: WeaponDefinition)
+signal weapon_unequipped
+signal fired(action: CombatAction)
+signal dry_fired
+signal reload_started
+signal reload_finished
+signal condition_changed(value: float)
+signal jammed
+
+## The currently equipped definition (null if none).
+var equipped: WeaponDefinition = null
+## Rounds in the magazine (not counting the chambered round).
+var magazine_ammo: int = 0
+## Whether a round is chambered / nocked and ready to fire.
+var chambered: bool = false
+## Reserve ammunition carried (abstract count; see [method add_ammo]).
+var reserve_ammo: int = 0
+## Current condition/durability.
+var condition: float = 0.0
+
+var _state: WeaponState = WeaponState.READY
+var _reload_timer: float = 0.0
+var _shot_cooldown: float = 0.0
+var _equip_timer: float = 0.0
+## Weapon id restored from a save, awaiting re-resolution by the host.
+var _pending_weapon_id: StringName = &""
+
+
+func _init() -> void:
+	name = "WeaponComponent"
+
+
+func _process(delta: float) -> void:
+	if _shot_cooldown > 0.0:
+		_shot_cooldown = maxf(_shot_cooldown - delta, 0.0)
+	match _state:
+		WeaponState.EQUIPPING:
+			_equip_timer -= delta
+			if _equip_timer <= 0.0:
+				_state = WeaponState.READY
+		WeaponState.RELOADING:
+			_reload_timer -= delta
+			if _reload_timer <= 0.0:
+				_complete_reload()
+
+
+## Equip a weapon definition. When [param loaded] is true the weapon starts with
+## a full magazine and a chambered round (single-shot weapons start chambered).
+## Reserve ammo is unchanged. Returns false for a null definition.
+func equip_weapon(definition: WeaponDefinition, loaded: bool = true) -> bool:
+	if definition == null:
+		return false
+	if _state == WeaponState.RELOADING:
+		cancel_reload()
+	equipped = definition
+	_pending_weapon_id = definition.id
+	_shot_cooldown = 0.0
+	condition = definition.max_condition if definition.uses_condition() else 0.0
+	if loaded and definition.uses_ammo():
+		magazine_ammo = definition.magazine_size
+		chambered = true
+	else:
+		magazine_ammo = 0
+		chambered = false
+	_state = WeaponState.EQUIPPING
+	_equip_timer = maxf(definition.equip_time, 0.0)
+	if _equip_timer <= 0.0:
+		_state = WeaponState.READY
+	dirty = true
+	weapon_equipped.emit(definition)
+	return true
+
+
+## Equip a weapon from an inventory item that carries a [WeaponDataComponent].
+## Returns false if the item is unknown or not a weapon.
+func equip_from_item(item_ref: StringName, loaded: bool = true) -> bool:
+	var e := SKEntityManager.instance.get_entity(item_ref) if SKEntityManager.instance else null
+	if not e:
+		return false
+	var ic := e.get_component("ItemComponent") as ItemComponent
+	if not ic:
+		return false
+	var wd := ic.get_component("WeaponDataComponent") as WeaponDataComponent
+	if not wd or wd.weapon_definition == null:
+		return false
+	return equip_weapon(wd.weapon_definition, loaded)
+
+
+## Unequip the current weapon, clearing its runtime state.
+func unequip() -> void:
+	if equipped == null:
+		return
+	equipped = null
+	magazine_ammo = 0
+	chambered = false
+	_state = WeaponState.READY
+	_reload_timer = 0.0
+	_shot_cooldown = 0.0
+	dirty = true
+	weapon_unequipped.emit()
+
+
+## Rounds ready to fire (magazine + chambered).
+func get_ready_ammo() -> int:
+	return magazine_ammo + (1 if chambered else 0)
+
+
+## Total ammo carried (ready + reserve).
+func get_total_ammo() -> int:
+	return get_ready_ammo() + reserve_ammo
+
+
+## Whether the weapon is at full ammo (mag full and chambered, or chambered for
+## single-shot).
+func is_ammo_full() -> bool:
+	if not equipped or not equipped.uses_ammo():
+		return true
+	if equipped.has_magazine():
+		return magazine_ammo >= equipped.magazine_size and chambered
+	return chambered
+
+
+## Add reserve ammunition. Returns the amount added.
+func add_ammo(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	reserve_ammo += amount
+	dirty = true
+	return amount
+
+
+## Whether a shot can be released right now.
+func can_fire() -> bool:
+	if equipped == null or _state != WeaponState.READY or _shot_cooldown > 0.0:
+		return false
+	if equipped.uses_condition() and condition <= 0.0:
+		return false
+	if equipped.uses_ammo() and not chambered:
+		return false
+	return true
+
+
+## Attempt to release a shot. Consumes the chambered round, chambers the next
+## from the magazine, wears condition, and starts the shot cooldown. Emits
+## [signal fired] on success. Returns a [enum FireResult].
+func try_fire() -> FireResult:
+	if equipped == null:
+		return FireResult.NO_WEAPON
+	if _state == WeaponState.EQUIPPING:
+		return FireResult.EQUIPPING
+	if _state == WeaponState.RELOADING:
+		return FireResult.RELOADING
+	if _shot_cooldown > 0.0:
+		return FireResult.COOLDOWN
+	if equipped.uses_condition() and condition <= 0.0:
+		return FireResult.BROKEN
+	if equipped.uses_ammo() and not chambered:
+		dry_fired.emit()
+		return FireResult.EMPTY
+
+	if equipped.uses_ammo():
+		chambered = false
+		if equipped.has_magazine() and magazine_ammo > 0:
+			magazine_ammo -= 1
+			chambered = true
+	_wear_condition()
+	_shot_cooldown = equipped.shot_interval
+	dirty = true
+	fired.emit(equipped.attack_action)
+	return FireResult.FIRED
+
+
+## Begin a reload. Returns false if there is nothing to reload or no reserve.
+func start_reload() -> bool:
+	if equipped == null or not equipped.uses_ammo():
+		return false
+	if _state != WeaponState.READY:
+		return false
+	if is_ammo_full():
+		return false
+	if reserve_ammo <= 0:
+		return false
+	_state = WeaponState.RELOADING
+	_reload_timer = equipped.reload_time
+	reload_started.emit()
+	return true
+
+
+## Interrupt an in-progress reload (e.g. to fire or swap).
+func cancel_reload() -> void:
+	if _state == WeaponState.RELOADING:
+		_state = WeaponState.READY
+		_reload_timer = 0.0
+
+
+func _complete_reload() -> void:
+	if equipped == null:
+		_state = WeaponState.READY
+		return
+	if equipped.has_magazine():
+		var need := equipped.magazine_size - magazine_ammo
+		var take := mini(need, reserve_ammo)
+		magazine_ammo += take
+		reserve_ammo -= take
+		if not chambered and magazine_ammo > 0:
+			magazine_ammo -= 1
+			chambered = true
+	else:
+		if not chambered and reserve_ammo > 0:
+			reserve_ammo -= 1
+			chambered = true
+	_state = WeaponState.READY
+	_reload_timer = 0.0
+	dirty = true
+	reload_finished.emit()
+
+
+## Repair condition by [param amount], clamped to the definition maximum.
+func repair(amount: float) -> void:
+	if equipped == null or not equipped.uses_condition() or amount <= 0.0:
+		return
+	condition = minf(condition + amount, equipped.max_condition)
+	dirty = true
+	condition_changed.emit(condition)
+
+
+## Damage scale from the current condition (1.0 = unaffected).
+func get_damage_scale() -> float:
+	if equipped == null:
+		return 1.0
+	return equipped.condition_damage_scale(condition)
+
+
+## Build the shot's [DamagePacket], scaled by condition. Returns null if there is
+## no equipped weapon/action. The controller passes this to [HitPipeline].
+func build_shot_packet(offender: String) -> DamagePacket:
+	if equipped == null or equipped.attack_action == null:
+		return null
+	var packet := equipped.attack_action.build_damage_packet(offender, equipped.id)
+	var scale := get_damage_scale()
+	if not is_equal_approx(scale, 1.0):
+		for key in packet.damage_effects:
+			packet.damage_effects[key] *= scale
+	return packet
+
+
+func _wear_condition() -> void:
+	if equipped == null or not equipped.uses_condition():
+		return
+	condition = maxf(condition - equipped.condition_wear_per_shot, 0.0)
+	condition_changed.emit(condition)
+	if condition <= 0.0:
+		jammed.emit()
+
+
+func get_dependencies() -> Array[String]:
+	return []
+
+
+func save() -> Dictionary:
+	dirty = false
+	return {
+		"equipped_id": str(equipped.id) if equipped else str(_pending_weapon_id),
+		"magazine_ammo": magazine_ammo,
+		"chambered": chambered,
+		"reserve_ammo": reserve_ammo,
+		"condition": condition,
+	}
+
+
+func load_data(data: Dictionary) -> void:
+	magazine_ammo = int(data.get("magazine_ammo", 0))
+	chambered = bool(data.get("chambered", false))
+	reserve_ammo = int(data.get("reserve_ammo", 0))
+	condition = float(data.get("condition", 0.0))
+	var id := StringName(str(data.get("equipped_id", "")))
+	_pending_weapon_id = id
+	# Keep the live definition only if it still matches the saved id; otherwise
+	# the host re-resolves the definition from _pending_weapon_id.
+	if equipped != null and equipped.id != id:
+		equipped = null
+	_state = WeaponState.READY
+	_reload_timer = 0.0
+	_shot_cooldown = 0.0
+	dirty = false
+
+
+## Weapon id restored from a save that the host should re-equip.
+func get_pending_weapon_id() -> StringName:
+	return _pending_weapon_id
+
+
+func gather_debug_info() -> String:
+	return """
+[b]WeaponComponent[/b]
+	Equipped: %s
+	State: %s
+	Ammo: %d ready (%d mag, chambered=%s) + %d reserve
+	Condition: %.1f
+""" % [
+		equipped.id if equipped else &"(none)",
+		WeaponState.keys()[_state],
+		get_ready_ammo(), magazine_ammo, chambered, reserve_ammo,
+		condition,
+	]

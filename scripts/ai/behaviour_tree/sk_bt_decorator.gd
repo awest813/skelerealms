@@ -17,8 +17,8 @@ func _ready() -> void:
 
 func _get_configuration_warnings() -> PackedStringArray:
 	var warnings: PackedStringArray = []
-	if not (get_parent() is SKBTComposite or get_parent() is SKBTRoot):
-		warnings.append("SKBTDecorator should be a child of SKBTComposite or SKBTRoot.")
+	if not (get_parent() is SKBTNode or get_parent() is SKBTRoot):
+		warnings.append("SKBTDecorator should be a child of SKBTNode or SKBTRoot.")
 	if get_child_count() == 0:
 		warnings.append("SKBTDecorator needs exactly one child.")
 	elif get_child_count() > 1:

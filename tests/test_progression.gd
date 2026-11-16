@@ -280,6 +280,7 @@ func test_perk_component_save_load() -> void:
 	comp.granted = [&"a", &"b"] as Array[StringName]
 	comp.perk_points = 3
 	var fresh := PerkComponent.new()
+	autofree(fresh)
 	fresh.load_data(comp.save())
 	assert_eq(fresh.granted, [&"a", &"b"], "Grants must persist.")
 	assert_eq(fresh.perk_points, 3, "Points must persist.")

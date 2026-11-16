@@ -40,23 +40,30 @@ const StealthDetectorModule = preload("default_stealth_detection.gd")
 
 @export var warn_radius:float = 20
 @export var attack_radius:float = 8
+## Seconds between vigilance decisions while watching a threat.
+## Vigilance runs as a main-thread state machine driven by _process;
+## no worker threads touch gameplay state.
+@export_range(0.05, 1.0, 0.05) var vigilance_interval:float = 0.15
 
-## Thread for an NPC to keep watch when alerted
-var vigilant_thread:Thread
-## Set to true to stop [member vigilant_thread]
-var pull_out_of_thread:bool = false
+## RefID of the entity currently being watched, or empty when not vigilant.
+var _vigilant_target:StringName = &""
+## Accumulated time since the last vigilance decision.
+var _vigilance_elapsed:float = 0.0
+## Whether the watched entity has already been warned.
+var _warned:bool = false
 ## Whether this NPC is currently investigating a position.
 var _investigating: bool = false
 
 
 func _ready() -> void:
 	_npc.awareness_state_changed.connect(_handle_perception_info.bind())
-	_npc.hit_by.connect(func(who): _aggress(SKEntityManager.instance.get_entity(who)))
+	_npc.hit_by.connect(func(who): _aggress(SKEntityManager.instance.get_entity(who) if SKEntityManager.instance else null))
 
 
 func _handle_perception_info(what:StringName, state:int) -> void:
 	var opinion = _npc.determine_opinion_of(what)
-	var last_seen:Vector3 = _npc.perception_memory[what].last_seen_position
+	var memory:Dictionary = _npc.perception_memory.get(what, {})
+	var last_seen:Vector3 = memory.get(&"last_seen_position", Vector3.ZERO)
 	var below_attack_threshold = (opinion <= attack_threshold) or aggression == 3 # will be below attack threshold by default if frenzied
 
 	match state:
@@ -80,18 +87,15 @@ func _handle_perception_info(what:StringName, state:int) -> void:
 				if not _npc.in_combat:
 					_npc.printe("start vigilance")
 					var e = SKEntityManager.instance.get_entity(what)
+					if not e:
+						return
 
 					# attack immediately if frenzied
 					if aggression == 3:
 						_begin_attack(e)
 						return
 
-					_enter_vigilant_stance()
-					if vigilant_thread:
-						pull_out_of_thread = true
-						vigilant_thread.wait_to_finish()
-					vigilant_thread = Thread.new()
-					vigilant_thread.start(_stay_vigilant.bind(e))
+					_start_vigilance(e)
 				else:
 					_npc.printe("needs to attack")
 		StealthDetectorModule.FSM.WARY:
@@ -109,52 +113,72 @@ func _handle_perception_info(what:StringName, state:int) -> void:
 				return
 
 
-## Will keep watch until the entity is out of range. TODO: Visibility?
-func _stay_vigilant(e:SKEntity) -> void:
-	# may need to change the order of this, im not sure where to put it yet
-	if _npc.in_combat: # don't react if already in combat
+## Begin watching [param e] on the main thread. Decisions are made every
+## [member vigilance_interval] seconds by [method _vigilance_tick].
+func _start_vigilance(e:SKEntity) -> void:
+	if not e:
+		return
+	if _npc.in_combat: # don't watch if already in combat
 		_add_enemy(e)
 		return
+	_enter_vigilant_stance()
+	_vigilant_target = e.name
+	_warned = false
+	# Decide on the next frame rather than waiting a full interval.
+	_vigilance_elapsed = vigilance_interval
 
-	var warned:bool = false
 
-	while true:
-		# check if out of world
-		if not _npc.parent_entity.world == e.world:
-			_enter_normal_state()
-			return
-		# leave thread early if need be
-		if pull_out_of_thread:
-			pull_out_of_thread = false
-			return
-		# range checks
-		var distance_to_e = _npc.parent_entity.position.distance_squared_to(e.position)
-		# check if out of range
-		if distance_to_e > warn_radius ** 2:
-			_enter_normal_state()
-			return
-		# if within ring and not player, attack
-		if distance_to_e <= attack_radius ** 2 and not e.has_component("PlayerComponent"):
-			_npc.printe("frenzied immediate attack")
-			_begin_attack(e)
-			return
-		# if frenzied and within ring attack immediately
-		if distance_to_e <= warn_radius ** 2 and aggression == 3:
-			_npc.printe("frenzied immediate attack")
-			_begin_attack(e)
-			return
-		# if within warn ring
-		if distance_to_e <= warn_radius ** 2 and distance_to_e > attack_radius ** 2:
-			# if not already warned, warn and set warned
-			if not warned:
-				_npc.printe("become warned")
-				_warn(e)
-				warned = true
-		# if in attack distance, attack
-		if distance_to_e <= attack_radius ** 2:
-			_npc.printe("in attack distance")
-			_begin_attack(e)
-			return
+func _stop_vigilance() -> void:
+	_vigilant_target = &""
+	_vigilance_elapsed = 0.0
+	_warned = false
+
+
+func _process(delta:float) -> void:
+	if _vigilant_target == &"":
+		return
+	_vigilance_elapsed += delta
+	while _vigilance_elapsed >= vigilance_interval and _vigilant_target != &"":
+		_vigilance_elapsed -= vigilance_interval
+		_vigilance_tick()
+
+
+## One vigilance decision. Runs on the main thread; keeps watch until the
+## target is out of range, leaves the world, or a fight starts. TODO: Visibility?
+func _vigilance_tick() -> void:
+	var e:SKEntity = SKEntityManager.instance.get_entity(_vigilant_target) if SKEntityManager.instance else null
+	if not e or not is_instance_valid(e):
+		_stop_vigilance()
+		_enter_normal_state()
+		return
+	if _npc.in_combat: # combat started elsewhere while watching
+		_stop_vigilance()
+		_add_enemy(e)
+		return
+	# check if out of world
+	if not _npc.parent_entity.world == e.world:
+		_stop_vigilance()
+		_enter_normal_state()
+		return
+	# range checks
+	var distance_to_e = _npc.parent_entity.position.distance_squared_to(e.position)
+	# check if out of range
+	if distance_to_e > warn_radius ** 2:
+		_stop_vigilance()
+		_enter_normal_state()
+		return
+	# frenzied NPCs attack anything inside the warn ring;
+	# everyone else attacks once inside the attack ring.
+	if aggression == 3 or distance_to_e <= attack_radius ** 2:
+		_npc.printe("in attack distance")
+		_stop_vigilance()
+		_begin_attack(e)
+		return
+	# between the rings: warn once, keep watching
+	if not _warned:
+		_npc.printe("become warned")
+		_warn(e)
+		_warned = true
 
 
 func _begin_attack(e:SKEntity) -> void:
@@ -175,15 +199,20 @@ func _begin_attack(e:SKEntity) -> void:
 			# This will begin combat, because NPCs have a recurring goal where all enemies must be dead
 
 
+## Record an enemy in GOAP memory. Enemies are always stored as stable
+## entity RefIDs (StringName), matching [default_crime_report.gd].
 func _add_enemy(e:SKEntity) -> void:
+	if not e:
+		return
 	if _npc.goap_memory.has("enemies"):
 		if not _npc.goap_memory["enemies"].has(e.name):
 			_npc.printe("Adding enemy %s" % e.name)
-			_npc.goap_memory["enemies"].append(e)
+			_npc.goap_memory["enemies"].append(e.name)
 	else:
 		_npc.goap_memory["enemies"] = [e.name]
 		_npc.printe("Adding enemy %s" % e.name)
-		_npc._goap_component.interrupt() # interrupt current task if entering combat
+		if _npc._goap_component:
+			_npc._goap_component.interrupt() # interrupt current task if entering combat
 
 
 func _warn(e:SKEntity) -> void:
@@ -211,6 +240,8 @@ func _flee(e:SKEntity) -> void:
 
 ## Response to being hit.
 func _aggress(e:SKEntity) -> void:
+	if not e or not is_instance_valid(e):
+		return # attacker no longer exists
 	# "Coward", "Cautious", "Average", "Brave", "Foolhardy"
 	# Check friendly fire behavior first
 	if _is_friendly(e):
@@ -280,8 +311,11 @@ func _determine_threat(e:SKEntity) -> int:
 
 
 func _clean_up() -> void:
-	if vigilant_thread:
-		vigilant_thread.wait_to_finish()
+	_stop_vigilance()
+
+
+func _exit_tree() -> void:
+	_stop_vigilance()
 
 
 ## Begin investigating the last known position of a suspected threat.

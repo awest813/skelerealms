@@ -28,7 +28,6 @@ This is the combined roadmap and framework-status document for Skelerealms.
 | `BarkSystem`         | `scripts/dialogue/bark_system.gd`                      | One-liner barks for game events, cooldown-gated picking |
 | `CompanionSystem`    | `scripts/companions/companion_system.gd`               | Companion roster, follow orders, affinity + milestones |
 | `PerkSystem`         | `scripts/progression/perk_system.gd`                   | Perk registry, grant rules, live effect queries |
-| `PerkSystem`         | `scripts/progression/perk_system.gd`                   | Perk registry, grant rules, live effect queries |
 | `SpawnTrackerManager`| `scripts/system/spawn_tracker_manager.gd`              | Persists spawn point state across save/load cycles    |
 | `ModLoader`          | `scripts/mods/mod_loader.gd`                           | Discovers and applies mod manifests at game-start     |
 | `SKUIManager`        | `scripts/ui/ui_manager.gd`                             | UI layer stack, menu management, input mode routing   |
@@ -745,3 +744,59 @@ The final 1.0 blocker was delivering a self-contained, runnable minimal project 
 | `example/dialogue/guard_greeting.tres` | Minimal guard greeting dialogue tree |
 | `example/covens/guards.tres` | Demo coven resource |
 | `example/sk_config.res` | Minimal SKConfig for the example project |
+
+---
+
+## Phase 12 — Stability Audit & Genre-Agnostic Weapon Framework ✅
+
+Post-1.0 work driven by the November 2026 source audit. The governing rule is that
+the framework stays genre-agnostic: post-apocalyptic, sci-fi, fantasy and modern
+templates consume the same systems and differ by **data**, not framework code.
+
+### ~~12A  Milestone 1 — Stability & Correctness~~ ✅
+See [Milestone 1 repairs](docs/architecture/milestone1_repairs.md) for the full record.
+
+- **P0 NPC vigilance** — replaced the worker-thread busy-loop in
+  `default_threat_response.gd` with a main-thread, interval-driven state machine;
+  standardized enemy memory on stable RefIDs; populated `NPCComponent.ai_modules`
+  so module cleanup actually runs.
+- **P1 save integrity** — strict checksum enforcement by default, one-generation
+  `.bak` recovery, slot-name validation, `save_corrupted` signal,
+  indent-independent checksums.
+- **P1 transactions** — inventory rejects negative/duplicate/overdraft and offers
+  atomic item/money transfers; equipment validates ownership; crafting is fully
+  transactional with rollback; barter transfers are sign-aware.
+- **Latent bugs** — implemented the missing `SKEntityManager.create_entity()`
+  (crafting called it), fixed `GameInfo.reset_data()` typed-dictionary crash,
+  fixed `add_entity()` generate-in-loop bug.
+- **Shutdown crash** — root-caused the Windows access violation to a cyclic
+  global-class reference between `SKBTComposite` and `SKBTDecorator`; both
+  editor-warning checks now target the common `SKBTNode` base. Test process
+  exits **0**; retained resources fell from 124 to 2.
+- **Verification** — 488 tests / 1,742 assertions passing (40 new in
+  `tests/test_audit_repairs.gd`).
+
+### ~~12B  Milestone 2 — Weapon Framework~~ ✅
+See [Weapon framework](docs/architecture/weapon_framework.md) for the layering and
+integration guide.
+
+- `WeaponDefinition` — data-only weapon resource (class tag, `CombatAction`,
+  ammo model, fire mode, handling, condition, attachment slots, tags).
+- `WeaponComponent` — runtime state: equip, magazine + chambered round (+1),
+  reserve ammo, reload state machine, fire gating, condition wear/repair,
+  condition-scaled damage packet, save/load.
+- `WeaponController` — player input: single/semi/full-auto/burst, ADS, recoil,
+  spread, and `resolve_shot()` through `HitPipeline`.
+- `WeaponCombatModule` — NPC AI counterpart: reload when empty, fire when ready
+  and in range, `request_shot` hook for game-side aim/LOS/cover.
+- `WeaponDataComponent` — item bridge so weapons are inventory/equipment items.
+- `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
+  `damage_scale` (backward compatible).
+- **Verification** — 41 new tests in `tests/test_weapons.gd`; full suite
+  **529 tests / 1,860 assertions passing**, exit code 0.
+
+**Genre plug-in examples:** post-apoc/modern/sci-fi firearms differ only in
+`weapon_class`/`ammo_type`/magazine/fire-mode/condition data; fantasy uses
+`&"bow"` (single-shot ammo), `&"melee"` (no ammo) or `SPELL` actions through the
+same component and controller.
+

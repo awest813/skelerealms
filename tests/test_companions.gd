@@ -104,6 +104,7 @@ func test_component_save_load_round_trip() -> void:
 	comp.follow_distance = 5.0
 	comp.catchup_distance = 80.0
 	var fresh := CompanionComponent.new()
+	autofree(fresh)
 	fresh.load_data(comp.save())
 	assert_true(fresh.recruited, "Recruited must persist.")
 	assert_false(fresh.following, "Waiting orders must persist.")

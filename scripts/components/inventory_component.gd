@@ -28,15 +28,24 @@ func _ready() -> void:
 	removed_from_inventory.connect(func(x): inventory_changed.emit())
 
 
-## Add an item to the inventory.
-func add_to_inventory(id:String) -> void:
-	var e = SKEntityManager.instance.get_entity(id)
+## Add an item to the inventory. Returns false if the entity is unknown,
+## is not an item, or is already in this inventory (one RefID, one slot).
+func add_to_inventory(id:String) -> bool:
+	if inventory.has(id):
+		push_warning("InventoryComponent: item '%s' is already in this inventory." % id)
+		return false
+	var e = SKEntityManager.instance.get_entity(id) if SKEntityManager.instance else null
 	if e:
 		var ic = e.get_component("ItemComponent")
 		if ic:
 			inventory.append(id)
+			# Keep the item's own containment pointer consistent with the array.
+			if parent_entity:
+				(ic as ItemComponent).contained_inventory = parent_entity.name
 			dirty = true
 			added_to_inventory.emit(id)
+			return true
+	return false
 
 
 ## Remove an item from the inventory.
@@ -49,32 +58,71 @@ func remove_from_inventory(id:String) -> void:
 	removed_from_inventory.emit(id)
 
 
-## Add an amount of snails to the inventory.
-func add_money(amount:int, currency:StringName) -> void:
+## Add an amount of snails to the inventory. Negative amounts are rejected.
+func add_money(amount:int, currency:StringName) -> bool:
+	if amount < 0:
+		push_warning("InventoryComponent: add_money rejected negative amount %d." % amount)
+		return false
 	added_money.emit(amount)
 	if currencies.has(currency):
 		currencies[currency] += amount
 	else:
 		currencies[currency] = amount
 	dirty = true
-	_clamp_money(currency)
+	return true
 
 
-## Remove some snails from the inventory.
-func remove_money(amount:int, currency:StringName) -> void:
-	removed_money.emit(amount)
+## Remove some snails from the inventory. Negative amounts and overdrafts
+## are rejected; the balance is never silently clamped.
+func remove_money(amount:int, currency:StringName) -> bool:
+	if amount < 0:
+		push_warning("InventoryComponent: remove_money rejected negative amount %d." % amount)
+		return false
+	if currencies.get(currency, 0) < amount:
+		push_warning("InventoryComponent: remove_money insufficient funds (%d < %d)." % [currencies.get(currency, 0), amount])
+		return false
 	if not currencies.has(currency):
 		currencies[currency] = 0
-		return
+		return true
 	currencies[currency] -= amount
 	dirty = true
-	_clamp_money(currency)
+	removed_money.emit(amount)
+	return true
 
 
-## Keeps the number of snails from going below 0.
-func _clamp_money(currency:StringName) -> void:
-	if currencies[currency] < 0:
-		currencies[currency] = 0
+## Atomically move an item to another inventory. Validates ownership first;
+## rolls back if the destination refuses the item. Returns success.
+func transfer_item_to(target:InventoryComponent, id:String) -> bool:
+	if not target or target == self:
+		return false
+	if not inventory.has(id):
+		push_warning("InventoryComponent: cannot transfer '%s' — not owned." % id)
+		return false
+	if target.inventory.has(id):
+		push_warning("InventoryComponent: cannot transfer '%s' — destination already has it." % id)
+		return false
+	remove_from_inventory(id)
+	if not target.add_to_inventory(id):
+		add_to_inventory(id) # rollback
+		return false
+	return true
+
+
+## Atomically move money to another inventory. Rejects negative amounts and
+## overdrafts before touching either balance. Returns success.
+func transfer_money_to(target:InventoryComponent, amount:int, currency:StringName) -> bool:
+	if not target or target == self:
+		return false
+	if amount < 0:
+		push_warning("InventoryComponent: transfer_money_to rejected negative amount %d." % amount)
+		return false
+	if currencies.get(currency, 0) < amount:
+		return false
+	if amount == 0:
+		return true
+	remove_money(amount, currency)
+	target.add_money(amount, currency)
+	return true
 
 
 func count_item_by_data(data_id:String) -> int:

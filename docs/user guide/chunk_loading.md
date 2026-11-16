@@ -28,7 +28,7 @@ LRU eviction, and cancellation support.
 ### Coordinates
 
 Chunks are addressed by integer 2-D grid coordinates (`Vector2i`).  World
-positions are converted to chunk coordinates with `SKChunkUtils.world_to_chunk`.
+positions are converted to chunk coordinates with `SKChunkUtils.world_to_chunk_coords`.
 
 ### Active and preload radii
 
@@ -54,12 +54,12 @@ players each pull chunks into the active radius.
 class_name MyChunkSource
 extends SKChunkSource
 
-func load_chunk(coord: Vector2i, token: SKCancelToken) -> Variant:
+func load_chunk(coords: Vector2i, cancelled: SKCancelToken = null) -> Variant:
     # Load from disk, generate procedurally, etc.
-    # Check token.is_cancelled() periodically for long operations.
-    if token.is_cancelled():
+    # Check cancelled.is_cancelled periodically for long operations.
+    if cancelled and cancelled.is_cancelled:
         return null
-    var scene_path := "res://chunks/chunk_%d_%d.tscn" % [coord.x, coord.y]
+    var scene_path := "res://chunks/chunk_%d_%d.tscn" % [coords.x, coords.y]
     if not ResourceLoader.exists(scene_path):
         return null
     return ResourceLoader.load(scene_path)
@@ -69,24 +69,33 @@ func load_chunk(coord: Vector2i, token: SKCancelToken) -> Variant:
 
 ## Implementing a chunk adapter
 
+The adapter receives the whole [SKChunk] record — its `coords`, loaded
+`data`, and state flags. Mount/unmount decisions are driven by the manager;
+the adapter only handles scene representation.
+
 ```gdscript
 class_name MyChunkAdapter
 extends SKChunkAdapter
 
-func mount(coord: Vector2i, data: Variant, scene_root: Node) -> void:
-    if not data is PackedScene:
+var chunk_size: float = 256.0
+var _mounted: Dictionary = {}  # chunk key -> instance
+
+func mount(chunk: SKChunk) -> void:
+    if not chunk.data is PackedScene:
         return
-    var instance := (data as PackedScene).instantiate()
-    instance.position = SKChunkUtils.chunk_to_world(coord, chunk_size)
-    scene_root.add_child(instance)
+    var instance := (chunk.data as PackedScene).instantiate()
+    instance.position = Vector3(chunk.coords.x * chunk_size, 0, chunk.coords.y * chunk_size)
+    instance.set_meta("chunk_coord", chunk.coords)
+    _mounted[chunk.key] = instance
+    # Add to your world root, e.g.:
+    # world_root.add_child(instance)
 
 
-func unmount(coord: Vector2i, scene_root: Node) -> void:
-    # Find and free the mounted instance
-    for child in scene_root.get_children():
-        if child.get_meta("chunk_coord", Vector2i.MAX) == coord:
-            child.queue_free()
-            break
+func unmount(chunk: SKChunk) -> void:
+    var instance: Node = _mounted.get(chunk.key)
+    if instance:
+        instance.queue_free()
+        _mounted.erase(chunk.key)
 ```
 
 ---
@@ -100,17 +109,19 @@ func _ready() -> void:
     chunk_manager.chunk_size = 64.0        # world units per chunk
     chunk_manager.active_radius = 2         # chunks in each direction
     chunk_manager.preload_radius = 3
-    chunk_manager.max_concurrent_loads = 4
+    chunk_manager.load_concurrency = 4
     chunk_manager.max_load_retries = 2
     chunk_manager.use_circular_radius = true
     chunk_manager.source = MyChunkSource.new()
-    chunk_manager.adapter = MyChunkAdapter.new()
-    chunk_manager.scene_root = get_tree().current_scene
-    chunk_manager.update(player.global_position)  # first tick
+    var adapter := MyChunkAdapter.new()
+    adapter.chunk_size = chunk_manager.chunk_size
+    chunk_manager.adapter = adapter
+    await chunk_manager.update(player.global_position)  # first tick
 ```
 
 Call `update(origin)` or `update_multi(origins)` each frame (or whenever the
-origin moves more than a chunk):
+origin moves more than a chunk). Both are coroutines — `await` them when you
+need loads to finish before continuing:
 
 ```gdscript
 func _process(_delta: float) -> void:
@@ -133,17 +144,28 @@ Configure `active_color` and `preload_color` for distinct visual feedback.
 
 ---
 
-## Load lifecycle signals
+## Load lifecycle events
 
-`SKChunkManager` emits the following signals:
+`SKChunkManager` emits a single signal for every lifecycle transition:
 
-| Signal | When |
+```gdscript
+signal chunk_event(type: String, chunk: SKChunk)
+```
+
+| `type` | When |
 |---|---|
-| `chunk_loaded(coord)` | A chunk's data has finished loading. |
-| `chunk_mounted(coord)` | A chunk has been mounted into the scene. |
-| `chunk_unloaded(coord)` | A chunk's data has been freed from memory. |
-| `chunk_unmounted(coord)` | A chunk has been removed from the scene. |
-| `load_failed(coord, attempt)` | A load attempt failed; `attempt` is the retry count. |
+| `created` | A chunk record was created for the preload radius. |
+| `load-start` | A load attempt began. |
+| `load-retry` | A failed load is being retried. |
+| `load-error` | A load attempt failed (see `chunk.error`). |
+| `loaded` | Chunk data finished loading. |
+| `mount-start` | The adapter is about to mount the chunk. |
+| `mounted` | The chunk was mounted into the scene. |
+| `activated` | The chunk entered the active radius. |
+| `unmount-start` | The adapter is about to unmount the chunk. |
+| `unmounted` | The chunk was removed from the scene. |
+| `deactivated` | The chunk left the active radius. |
+| `unloaded` | Chunk data was freed from memory. |
 
 ---
 
