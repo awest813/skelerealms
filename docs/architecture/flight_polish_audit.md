@@ -1,5 +1,10 @@
 # Flight sandbox audit and polish
 
+> Historical snapshot (2026-09-24). The broad teardown leak and shutdown stall
+> called out at the end of this audit were addressed in later Phase 12 cleanup;
+> current verification lives in [`ROADMAP.md`](../../ROADMAP.md) and
+> [`tests/README.md`](../../tests/README.md).
+
 Follow-up audit of the baseline repair work, 2026-09-24. Scope: flight usability, physics command ordering, course feedback, UI ownership, save/world preparation, and teardown diagnostics.
 
 ## Findings fixed

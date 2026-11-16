@@ -4,6 +4,9 @@ A reusable weapon layer built on the existing combat stack, designed so the
 post-apoc, sci-fi, fantasy and modern templates all consume the **same**
 interfaces and differ only by data. Nothing here is Cumberland- or genre-specific.
 
+For the task-oriented integration guide, see
+[Weapons](../user%20guide/weapons.md).
+
 ## Layering
 
 ```

@@ -1,7 +1,10 @@
 # Components
 
-Entities are designed to be used with Components, which are reusable bits oc foce. Such is the Godot way.  
-Components aren't particularly special; they simply have a few functions for workign with the entities.
+Entities are designed to be used with Components, which are reusable bits of
+functionality. Such is the Godot way.
+
+Components aren't particularly special; they simply have a few functions for
+working with entities.
 
 ## Functionality
 
@@ -33,6 +36,7 @@ A number of built-in components are offered for your convenience. More in-depth 
 - Interactive: Allows the player (and others) to interact with this entity.
 - Inventory: Gives the entity an inventory, along with management tools. Can use a Loot Table to generate an inventory. Also keeps track of currency.
 - Item: This entity is now an item, and can be moved from inventory to inventory. Item Components come as child nodes.
+- Loot Drop: Drops an associated loot table and the entity's carried inventory once when the entity dies.
 - Marker: This entity can be used as waypoints, or whatever else you need. (I use them as destinations to teleport to in the console.)
 - Navigator: Can calculate paths in the granular navigation system.
 - NPC: This entity is now an NPC, and has many things it can do as a consequence. AI Modules come as child nodes.
@@ -45,3 +49,4 @@ A number of built-in components are offered for your convenience. More in-depth 
 - Teleport: This entity can be teleported.
 - View Direction: Keeps track of an entites viewing direction, for stealth mechanics and other such things.
 - Vitals: Keeps track of health, stamina, magica, etc.
+- Weapon: Tracks the equipped weapon, magazine/chamber/reserve ammo, reloads, fire gating and condition. Pair item entities with a `WeaponDataComponent`; see [Weapons](weapons.md).

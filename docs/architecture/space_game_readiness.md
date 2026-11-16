@@ -1,5 +1,9 @@
 # Space game readiness audit and starting plan
 
+> Historical snapshot (2026-09-24 at `b3f2e7d`). This is a readiness survey for the
+> standalone flight prototype, not a statement of current framework status. See
+> [`ROADMAP.md`](../../ROADMAP.md) for current verification.
+
 Audited 2026-09-24 at `b3f2e7d`. Scope: prepare Skelerealms for a single-player, preset-ship space combat and trading game. This is a source-level readiness audit, not certification that the framework runs correctly. No gameplay code was changed.
 
 ## Verdict

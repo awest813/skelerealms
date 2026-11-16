@@ -2,207 +2,250 @@
 
 ![Skelerealms logo](skelerealms_logo.png)
 
-Skelerealms is an extensible open-world RPG framework for Godot 4.4+, built for projects that need Creation Engine-style world simulation without inheriting Creation Engine-style limitations.
+**A genre-agnostic open-world RPG framework for Godot 4.4+.**
 
-It focuses on the hard framework problems behind Bethesda-inspired games: persistent worlds, cross-scene navigation, NPC simulation, inventories, factions, saves, quests, dialogue, combat, UI, and reusable entity systems. It does **not** ship your game's story, content, or gameplay loop.
+Skelerealms supplies the framework layer behind persistent, simulated RPGs:
+entities that survive scene changes, NPCs that live on schedules, cross-scene
+navigation, chunk-based world streaming, quests and dialogue, combat and weapons,
+inventory and progression, and a save system with a versioned contract.
 
-## Why Skelerealms?
+It is **not** a game. Skelerealms ships no story, content, balance, art, audio or
+gameplay loop. Those belong in your game repository. The framework is also
+deliberately genre-agnostic: post-apocalyptic, sci-fi, fantasy, modern and
+RPG-heavy shooters consume the same components and differ by **data**.
 
-- **Persistent worlds** so important objects and actors survive scene transitions.
-- **Cross-scene navigation** so NPCs can reason beyond the currently loaded scene.
-- **Composable entity architecture** built around reusable components and modules.
-- **Simulation-first NPC framework** with GOAP, schedules, perception, factions, and crime response.
-- **Framework-level RPG systems** like inventory, equipment, loot, vitals, dialogue, quests, and saves.
-- **Authoring tools** for working with entities, schedules, navigation data, and doors inside Godot.
+The framework also does not include a terrain/LOD or rendering/art pipeline, and it
+is single-player-first; see the
+[multiplayer-readiness audit](docs/architecture/multiplayer_audit.md). Chunk
+streaming is generic and game-agnostic rather than a terrain system.
 
-## Included systems
+## Design rules
 
-### World simulation
+1. **Framework, not game.** Systems, contracts and authoring tools only. Content,
+   feel, balance and story stay in the game project.
+2. **Data over code.** Weapons, loot, quests, dialogue, factions and schedules are
+   resources and components. Genres extend data, not framework branches.
+3. **Entities all the way down.** Actors, items, markers and world objects are
+   `SKEntity` trees made of optional components. Nothing is mandatory unless a
+   system actually needs it.
+4. **Persistence is a contract.** Cross-scene state and saves are first-class:
+   schema versioning, migrations, integrity checks and backup recovery.
+5. **Headless verification.** Behaviour is covered by GUT suites that run without
+   a window, so systems stay testable and teardown-clean.
 
-- Inter-scene persistence for important objects and entities
-- Inter-scene navigation and granular world traversal
-- Spawn zones and spawn-state persistence
-- Doors and world-to-world transitions
-- Save/load with named slots, schema versioning, migration hooks, and integrity checks
+## Framework vs game
 
-### Characters, AI, and progression
+| Layer | Skelerealms owns | Your game owns |
+|---|---|---|
+| World | Entity persistence, worlds, doors, streaming, granular navigation | Maps, encounters, level design, art |
+| Simulation | NPC modules, GOAP, behaviour trees, schedules, packages, perception, factions, crime, companions | Personalities, quest logic, dialogue writing, faction content |
+| RPG systems | Vitals, attributes, skills, perks, origins, inventory, equipment, crafting, barter, loot tables | Progression curves, item catalogs, economy, balance |
+| Combat | Damage packets, hit pipeline, hit/hurtboxes, poise/resistances, combat state machine | Attack content, animation, timing feel, enemy design |
+| Weapons | Weapon state, ammo accounting, fire modes, condition, hit delivery, NPC fire decisions | Specific guns, recoil patterns, animation/audio assets, tactics |
+| Narrative | Quest graphs, aliases, stages, radiant events, dialogue runtime, barks, mod manifests | Story, quests, dialogue, voice, cinematics |
+| UI | Manager, theme, HUD/menu shells, widget and menu contracts | Screens, visual design, input bindings |
+| Persistence | Save schema, migrations, slots, integrity, restore hooks | What your game chooses to save |
 
-- NPC AI with GOAP, schedules, patrols, perception, and investigation behavior
-- Behaviour tree system complementing GOAP for detailed action execution
-- Shared AI blackboard (`SKBlackboard`) for runtime state
-- Factions/covens with configurable disposition thresholds
-- Crime tracking and guard challenge response
-- Skills, attributes, vitals, inventory, equipment, loot tables, and status effects
-- Bartering and shop item filtering
+## What's inside
 
-### Combat
+### World, persistence and streaming
 
-- `DamagePacket` extending `DamageInfo` with crits, hit reactions, damage categories, and tags
-- `CombatantComponent` unifying poise, resistances, block/parry/i-frames for player and NPC entities
-- `CombatAction` resource defining attacks, abilities, and spells with timing, cost, and combos
-- `CombatStateMachine` with Idle → Attack → Cast → Stagger → Knockdown → Death flow
-- `SKHitbox`/`SKHurtbox` Area3D wrappers with deduplication and locational damage
-- `HitPipeline` stateless resolver for melee and hitscan hits
-- AI combat action module for NPC action selection
+- Persistent entities that survive scene transitions, including dropped items and
+  off-screen actors.
+- World ownership, scene enter/leave lifecycle, door transitions and spawn-state
+  persistence.
+- Save/load with named slots, schema versioning, migration hooks, checksums,
+  `.bak` recovery and strict integrity defaults.
+- Generic chunk streaming with async loading, worker-pool limits, cooperative
+  cancellation and LRU eviction.
+- Granular cross-scene navigation for off-screen actors (experimental; register
+  `NavMaster` in your game and see the [navigation guide](docs/user%20guide/navigation.md)).
 
-### UI framework
+### Characters and simulation
 
-- `SKUIManager` autoload managing layer stack, menu stack, and input mode routing
-- `SKTheme` resource with RPG color palette, font slots, and animation timing
-- HUD shell with widget slots for vitals, compass, crosshair, prompts, and status effects
-- Menu shell with tab/page and popup management
-- Menu contracts: inventory, dialogue, barter, journal, pause, character
-- Widget contracts: list item, stat row, tab panel, tooltip, radial selector, prompt bar
+- `NPCComponent` plus replaceable AI modules, GOAP actions, behaviour trees and a
+  shared blackboard.
+- Schedules, AI packages, patrols, perception, investigation and stealth hooks.
+- Covens (factions), disposition, crime tracking, guard response and companions.
+- Creature profiles and non-humanoid steering, including flyers.
+- Vitals, attributes, skills, perks, origins, status effects and spell casting.
+- Inventory, equipment, item behaviours, crafting, barter and loot tables.
+
+### Combat and weapons
+
+- `CombatAction` resources, `DamagePacket`, poise/resistances, block/parry/i-frames
+  and locational damage through `HitPipeline`.
+- `CombatStateMachine` for melee, ranged and spell flows.
+- Genre-agnostic weapon layer: `WeaponDefinition` data, `WeaponComponent` runtime
+  state, `WeaponController` for players, `WeaponPuppetBridge` for scene glue and
+  `WeaponCombatModule` for NPC decisions.
+- Quantity-based ammo stacks in `InventoryComponent`, magazine + chambered round
+  semantics, reload state, condition wear and condition-scaled damage.
+- NPC line-of-sight/cover checks, suppression hold/decay and death loot through
+  `LootDropComponent`.
+- The same weapon classes cover a rifle, energy cell weapon, bow, musket or melee
+  focus by data alone.
 
 ### Narrative and interaction
 
-- Quest system with DAG validation, triggers, and save integration
-- Dialogue system with branching trees, conditions, effects, and session management
-- Dungeon puzzle support through device/network systems
+- Graph-based quests with DAG validation, aliases, stages, journal state and save
+  integration.
+- Radiant Story Manager for event-driven repeatable quests with cooldowns.
+- Branching dialogue with typed conditions, effects, scenes and save integration.
+- Cooldown-gated barks and a manifest-driven mod loader.
+- Device/network state broadcasting for dungeon and environmental puzzles.
 
-### Tooling and composition
+### UI, player and tooling
 
-- Component-driven entity design
-- Item and entity composition helpers
-- World-entity and door authoring workflows
-- Schedule and NPC tooling
+- `SKUIManager` layer/menu stack and input-mode routing.
+- `SKTheme`, HUD shell, menu shell, and reusable menu/widget contracts.
+- First-person `FPSPlayerPuppet` with sprint, crouch, jump, headbob and interaction
+  raycasts.
+- Interactive world objects: swing doors, animated objects, buttons and keypads.
+- Surface-aware footstep audio.
+- Editor tools for quest and dialogue graphs, schedules, coven matrices, door
+  connections and save inspection.
 
-### First-person player
+## Quick start
 
-- `FPSPlayerPuppet` — first-person `CharacterBody3D` puppet with sprint, crouch, jump, headbob, and interaction raycasting
-- Wires automatically to `VitalsComponent` (stamina drain on sprint), `DamageableComponent`, and `InventoryComponent` via the player entity
-- Interaction raycast detects both `InteractiveObject` world objects and `InteractiveComponent` entities; shows prompts through `SKHUDShell`
-- `player_entity_template.tscn` — ready-made entity template with all required components
+### Try the bundled example
 
-### Interactive world objects
+Requires Godot 4.4+ and GUT 9.4.0. From the repository root:
 
-- `SwingDoorObject` — tween-based rotating or sliding door with lock/key support and auto-close
-- `AnimatedInteractiveObject` — base class for `AnimationPlayer`-driven objects (drawers, hatches, etc.)
-- `ButtonObject` — pressable button with cooldown, single-use mode, and chaining to other objects
-- `KeypadObject` — code-entry logic with auto-submit, attempt limiting, and masked display
+```powershell
+./tools/prepare_example.ps1 -GutPath "<path-to-GUT>/addons/gut"
+godot --headless --path .local/example --editor --import
+godot --path .local/example
+```
 
-### Surface-aware footstep audio
+The prepared host lives in `.local/example` and links the addon without symlinks.
+Controls include `WASD` to move, `E` to interact, `F5` to quick-save and `F9` to
+quick-load.
 
-- `SKFootstepPlayer` — fires a downward raycast, matches the floor's physics-body group to a named `AudioStreamPlayer3D` child, and plays the corresponding sound; falls back to a `"default"` child
+### Start a separate project
 
-### Chunk loading
+- Use the template repository:
+  <https://github.com/SlashScreen/skelerealms-template>
+- Or add this repository as an addon/submodule under `addons/skelerealms`, enable
+  the plugin, and follow the folder and project-setting guidance in
+  [`ROADMAP.md`](ROADMAP.md).
 
-- Generic, engine-agnostic chunk manager (`SKChunkManager`) with configurable active/preload radii
-- Async loading with worker-pool concurrency limiting and cooperative cancellation
-- LRU cache eviction for memory management
-- Abstract `SKChunkSource`/`SKChunkAdapter` interfaces for game-specific implementations
-- Full lifecycle observability via `chunk_event` signal
+Start with [`docs/user guide/quick_start.md`](docs/user%20guide/quick_start.md).
 
-## What Skelerealms does not include
+## Repository layout
 
-Skelerealms is a framework layer, not a complete game template.
+```text
+scripts/          Framework source (entities, AI, combat, weapons, UI, systems)
+tests/            GUT suites and verification notes
+example/          Minimal demo project used by the prepared host
+flight_sandbox/   Standalone space-flight prototype and stress scenario
+tools/            Editor plugins and preparation scripts
+docs/             Concepts, user guides, architecture and audits
+ROADMAP.md        Canonical autoloads, project settings, status and roadmap
+```
 
-- No terrain/LOD pipeline (a generic chunk-loading system is provided — see `scripts/chunks/`)
-- No ready-made story, quests, encounters, or game-specific gameplay loop
+## Testing and verification
 
-## Requirements
+The framework suite runs headless against the prepared host:
 
-- **Godot 4.4+**
-- A project structure that follows the framework's expected folders and naming conventions
+```powershell
+godot --headless --verbose --path .local/example `
+  -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+```
 
-For the current singleton list, required folders, project settings, assumptions, and roadmap status, see [`ROADMAP.md`](ROADMAP.md).
+Current verification (2026-11-15): **552 tests / 1,980 assertions across 30 test
+scripts**, exit code 0, zero leaked instances and zero retained resources.
 
-## Getting started
+Operational notes:
 
-For the space-game prototype, open [`flight_sandbox/project.godot`](flight_sandbox/project.godot). See the [flight controls](flight_sandbox/README.md) and [baseline repairs and test setup](docs/architecture/baseline_repairs.md).
+- Read the true exit code with the console executable via
+  `Start-Process -PassThru`; a piped PowerShell "exit code 1" is a stderr artifact.
+- Rebuild the host with `tools/prepare_example.ps1` after source changes.
+- New global classes need `godot --headless --path .local/example --editor --import`
+  before tests can resolve them.
+- Never run concurrent Godot instances against `.local/example`; the shared
+  `.godot` cache and `user://` directory cause spurious failures.
 
-### New project
+See [`tests/README.md`](tests/README.md) for the full test inventory.
 
-Start from the template project referenced in the quick start guide:
+## Documentation
 
-- [`docs/user guide/quick_start.md`](docs/user%20guide/quick_start.md)
+### Start here
 
-### Existing project
+- [`docs/intro.md`](docs/intro.md) - documentation home and complete index
+- [`docs/user guide/quick_start.md`](docs/user%20guide/quick_start.md) - setup paths
+- [`docs/concepts/entities.md`](docs/concepts/entities.md) - the entity/component model
+- [`ROADMAP.md`](ROADMAP.md) - autoloads, settings, assumptions and roadmap
 
-Add Skelerealms to your project, enable the plugin, and follow the folder/setup guidance in the docs.
+### Systems
 
-Recommended reading order:
+- [Combat](docs/user%20guide/combat.md) and
+  [Weapons](docs/user%20guide/weapons.md)
+- [NPCs](docs/user%20guide/npcs.md),
+  [AI modules](docs/user%20guide/ai_modules.md) and
+  [Schedules](docs/user%20guide/schedules.md)
+- [Components](docs/user%20guide/components.md),
+  [Loot tables](docs/user%20guide/loot_tables.md) and
+  [Progression](docs/user%20guide/progression.md)
+- [Quests](docs/user%20guide/quests.md),
+  [Dialogue](docs/user%20guide/dialogue.md) and
+  [Radiant Story Manager](docs/user%20guide/radiant.md)
+- [Save system](docs/user%20guide/save_system.md) and
+  [World streaming](docs/user%20guide/streaming.md)
 
-1. [`docs/intro.md`](docs/intro.md)
-2. [`docs/user guide/quick_start.md`](docs/user%20guide/quick_start.md)
-3. [`docs/user guide/components.md`](docs/user%20guide/components.md)
-4. [`docs/user guide/entities.md`](docs/user%20guide/entities.md)
-5. [`docs/user guide/npcs.md`](docs/user%20guide/npcs.md)
-6. [`docs/user guide/navigation.md`](docs/user%20guide/navigation.md)
-7. [`docs/user guide/tools.md`](docs/user%20guide/tools.md)
+### Architecture and status
 
-## Documentation map
+- [Weapon framework](docs/architecture/weapon_framework.md) - weapon layering,
+  ammo, NPC gating and the save contract
+- [API stability](docs/architecture/api_stability.md) - Stable, Beta and Internal
+  surface tiers
+- [Milestone 1 repairs](docs/architecture/milestone1_repairs.md) - stability and
+  correctness audit
+- [CHANGELOG](CHANGELOG.md), [FRAMEWORK_STATUS](FRAMEWORK_STATUS.md) and
+  [ROADMAP](ROADMAP.md)
 
-### Core references
+The full documentation index lives in [`docs/intro.md`](docs/intro.md).
 
-- [`ROADMAP.md`](ROADMAP.md) — canonical combined roadmap and framework status
-- [`FRAMEWORK_STATUS.md`](FRAMEWORK_STATUS.md) — legacy compatibility alias
+## Compatibility and status
 
-### Concepts
+- **Godot:** 4.4+ (verified on 4.4.1); compatible with Godot Physics and Jolt.
+- **Test runner:** GUT 9.4.0.
+- **Plugin version:** `1.0`.
+- **Save schema:** versioned with migration hooks and integrity checks.
+- **Current milestone:** post-1.0 Phase 12 (stability audit and genre-agnostic
+  weapon framework) complete; active work is additive framework hardening.
 
-- [`docs/concepts/worlds.md`](docs/concepts/worlds.md)
-- [`docs/concepts/entities.md`](docs/concepts/entities.md)
+Godot 4.4 notes:
 
-### User guide
+- Typed dictionaries are used throughout core data structures.
+- 3D physics interpolation is supported; enable it per project for smoother NPC
+  movement.
+- `FileAccess.store_string()`/`flush()` errors are checked by the save system.
+- `@export_file` now stores `uid://` paths; re-save custom resources after
+  upgrading from 4.2/4.3. See
+  [`docs/user guide/migrating.md`](docs/user%20guide/migrating.md).
 
-- [`docs/user guide/quick_start.md`](docs/user%20guide/quick_start.md)
-- [`docs/user guide/components.md`](docs/user%20guide/components.md)
-- [`docs/user guide/entities.md`](docs/user%20guide/entities.md)
-- [`docs/user guide/npcs.md`](docs/user%20guide/npcs.md)
-- [`docs/user guide/navigation.md`](docs/user%20guide/navigation.md)
-- [`docs/user guide/goap_actions.md`](docs/user%20guide/goap_actions.md)
-- [`docs/user guide/ai_modules.md`](docs/user%20guide/ai_modules.md)
-- [`docs/user guide/schedules.md`](docs/user%20guide/schedules.md)
-- [`docs/user guide/loot_tables.md`](docs/user%20guide/loot_tables.md)
-- [`docs/user guide/covens.md`](docs/user%20guide/covens.md)
-- [`docs/user guide/quests.md`](docs/user%20guide/quests.md)
-- [`docs/user guide/dialogue.md`](docs/user%20guide/dialogue.md)
-- [`docs/user guide/save_system.md`](docs/user%20guide/save_system.md)
-- [`docs/user guide/mods.md`](docs/user%20guide/mods.md)
-- [`docs/user guide/fps_controller.md`](docs/user%20guide/fps_controller.md)
-- [`docs/user guide/interactive_objects.md`](docs/user%20guide/interactive_objects.md)
-- [`docs/user guide/stealth_provider.md`](docs/user%20guide/stealth_provider.md)
-- [`docs/user guide/tools.md`](docs/user%20guide/tools.md)
-- [`docs/user guide/migrating.md`](docs/user%20guide/migrating.md)
+## Contributing
 
-## Project status
+- Keep framework changes genre- and game-agnostic. Content, balance and feel belong
+  in the game repository or in data resources.
+- Add or extend a headless test for behavioural changes, and keep teardown clean.
+- Preserve the save schema or add a migration callback.
+- Update in-engine class documentation and the relevant page under `docs/` when an
+  API or contract changes.
+- Rebuild the example host and run the full suite before opening a change.
 
-- **Current plugin version:** `1.0`
-- **Minimum Godot version:** `4.4`
-- **Status:** active development
-- **Stability:** API and save-schema are now in the 1.0 stability window
+## Attribution and license
 
-For the API-stability commitments and the Stable / Beta / Internal tier split that will take effect at 1.0, see [`docs/architecture/api_stability.md`](docs/architecture/api_stability.md).
+Skelerealms is a fork of the original
+[Skelerealms](https://github.com/SlashScreen/skelerealms) project by
+[SlashScreen](https://github.com/SlashScreen). The original established the core
+open-world RPG architecture for Godot 4: persistent entities, inter-scene
+navigation, GOAP-based NPC AI, factions, inventory, equipment and the
+component-driven entity model this fork continues to build on.
 
-Skelerealms is being actively developed in support of a real game project, with framework improvements flowing back upstream as systems are hardened.
+This fork extends the original with quests, dialogue, a save-system overhaul,
+combat, a UI framework, mod support, a genre-agnostic weapon layer, performance
+work, stability audits and expanded documentation.
 
-## Godot 4.4 features
-
-This release takes advantage of several Godot 4.4 improvements:
-
-- **Typed Dictionaries** — core data structures now use `Dictionary[KeyType, ValueType]` for stronger type safety and better Inspector integration.
-- **3D Physics Interpolation** — Godot 4.4 adds opt-in 3D physics interpolation (`physics/3d/physics_interpolation`). Enable it in your project settings for smoother NPC movement when puppets update position in `_physics_process`.
-- **Jolt Physics support** — Godot 4.4 bundles the Jolt physics engine as an optional backend. Skelerealms' raycasting (editor point placement, NPC perception) and Area3D hitbox/hurtbox detection have been audited and are compatible with both Godot Physics and Jolt.
-- **FileAccess return values** — `store_string()` and `flush()` now return error codes; the save system checks these for write failures.
-
-## Migration from Godot 4.2/4.3
-
-If you are upgrading an existing project:
-
-1. Update Godot to **4.4** or later.
-2. Update the Skelerealms plugin to `1.0`. The plugin migration system will handle any project-level changes automatically.
-3. Review the [official Godot 4.4 migration guide](https://docs.godotengine.org/en/stable/tutorials/migrating/) for any breaking changes in your own project code.
-4. Note that `@export_file` annotations in Godot 4.4 now store `uid://` paths instead of `res://` paths. If you have custom resources using `@export_file`, re-save them after upgrading.
-
-See [`docs/user guide/migrating.md`](docs/user%20guide/migrating.md) for full details.
-
-## Roadmap and status
-
-The combined roadmap and framework status now lives in [`ROADMAP.md`](ROADMAP.md).
-Current priority: post-1.0 stabilization and additive improvements.
-
-## Attribution
-
-Skelerealms is a fork of the original [Skelerealms](https://github.com/SlashScreen/skelerealms) project by [SlashScreen](https://github.com/SlashScreen). The original project established the core open-world RPG framework architecture for Godot 4 — including persistent entities, inter-scene navigation, GOAP-based NPC AI, factions, inventory, equipment, and the component-driven entity model that this fork continues to build on.
-
-This fork extends the original with new systems (quests, dialogue, saves overhaul, combat, UI framework, mod support), bug fixes, performance improvements, and expanded documentation.
+MIT licensed. See [`LICENSE`](LICENSE).

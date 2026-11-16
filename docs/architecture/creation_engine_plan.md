@@ -1,4 +1,8 @@
-# Skelerealms: Creation Engine for Godot — Full Plan
+# Skelerealms: Creation Engine for Godot - Full Plan
+
+> Vision document. It describes the long-range direction, not a promise of current
+> features. See [`ROADMAP.md`](../../ROADMAP.md) for implemented milestones and
+> verification.
 
 ## 1. Vision
 

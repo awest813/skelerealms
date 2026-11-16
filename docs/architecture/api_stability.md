@@ -1,27 +1,27 @@
 # API Stability
 
-> Status: initial pass for Phase 9 — Architecture Hardening.
+> Status: applies to plugin `1.0` and post-1.0 additions.
 >
 > This document classifies public Skelerealms surface area into stability
 > tiers so consumers can tell at a glance what they can rely on between
 > minor releases.
 
-Skelerealms is still pre-1.0. **Anything not explicitly listed as `Stable`
-can change in a minor release.** Once the framework ships 1.0 the
-`Stable` tier becomes a semver commitment; until then, call this an
-intention.
+Skelerealms `1.0` has shipped, so the **Stable** tier is a semver commitment.
+Post-1.0 surfaces that have not been promoted yet are listed under **Beta**.
+Anything not explicitly listed is **Internal** and may change in any release.
+If a class or method is missing from this page, treat it as unsupported.
 
 ---
 
 ## Tiers
 
-| Tier | Meaning | SemVer behaviour once 1.0 ships |
+| Tier | Meaning | SemVer behaviour |
 |---|---|---|
 | **Stable** | Public API. Method signatures, signal signatures, and resource schemas will not change without a major version bump. | MAJOR bump required for breaking change. |
-| **Beta** | Public API but still settling. Breaking changes are allowed in MINOR bumps if called out in the changelog. | MINOR-compatible changes only after deprecation notice. |
+| **Beta** | Public API but still settling. Breaking changes require a MINOR bump, a changelog entry and a deprecation notice. | MINOR bump plus deprecation notice. |
 | **Internal** | Not intended for consumer code. May change in any release, no notice. | No guarantees, ever. |
 
-If a method or class is not listed below, treat it as **Internal** for now.
+If a method or class is not listed below, treat it as **Internal**.
 
 ---
 
@@ -88,6 +88,11 @@ If a method or class is not listed below, treat it as **Internal** for now.
   `other_coven_opinions`, `track_crime`, disposition thresholds
   (`hostile_below`, `friendly_at`, `allied_at`)
 
+### Combat
+
+- `HitPipeline` — `resolve_hit`, `resolve_hitscan` (including the optional
+  `damage_scale` argument), and the `HitResult` enum.
+
 ### Save schema
 
 - Top-level keys: `schema_version`, `game_info`, `entity_data`,
@@ -111,9 +116,26 @@ Renaming or removing one requires a migration (see
 
 ## Beta
 
-APIs that work but may still change before 1.0. Use them, but pin the
-plugin version you developed against.
+APIs that work but may still change before being promoted to Stable. Use them, but
+pin the plugin version you developed against.
 
+- **Weapon framework (post-1.0)**
+  - `WeaponDefinition` exported data fields (`id`, `weapon_class`,
+    `attack_action`, ammo, fire mode, handling, condition, presentation ids, meta).
+  - `WeaponComponent` public state and methods: `equipped`, `magazine_ammo`,
+    `chambered`, `reserve_ammo`, `condition`, `equip_weapon`, `equip_from_item`,
+    `unequip`, `try_fire`, `can_fire`, `start_reload`, `get_reserve_ammo`,
+    `add_ammo`, `repair`, `save`, `load_data`, `try_restore_equipped`.
+  - `WeaponController` — `setup`, trigger/aim methods, `compute_spread`,
+    `resolve_shot`, and its signals.
+  - `WeaponPuppetBridge` — `setup`, muzzle/exclusion helpers, `resolve_shot`, and
+    presentation signals.
+  - `WeaponCombatModule` — decision exports, `add_suppression`,
+    `line_of_sight_blocked` and `request_shot`.
+  - `InventoryComponent` ammo API: `ammo`, `add_ammo`, `remove_ammo`, `count_ammo`,
+    `has_ammo`, `transfer_ammo_to`, `ammo_changed`.
+  - `LootDropComponent` — `loot_dropped`, `drop_loot`, `was_dropped`, and its saved
+    dropped flag.
 - `ModManifest` / `ModLoader`
   - `ModLoader.load_mod(manifest)`
   - `ModManifest` fields (`covens`, `quests`, `dialogues`,
@@ -151,9 +173,9 @@ subclass it, don't rely on its signal signatures.
 
 ---
 
-## Deprecation policy (post-1.0 plan)
+## Deprecation policy
 
-After 1.0 lands:
+This policy applies from `1.0` onward:
 
 1. A breaking change on a **Stable** surface requires a major bump and
    a migration note in `docs/user guide/migrating.md`.
@@ -162,4 +184,4 @@ After 1.0 lands:
 3. **Internal** surfaces may change in any release; do not file bugs
    about them breaking.
 
-This policy starts at 1.0. Pre-1.0 releases can break anything.
+Pre-1.0 releases could break anything and are documented as historical notes.

@@ -1,72 +1,98 @@
-# Migrating from 0.5 to 0.6
+# Migration and upgrades
 
-This will not be easy. Sorry in advance.
+Skelerealms has two migration surfaces:
 
-## Instance data
+1. **Plugin/project migrations** upgrade your project when the addon itself changes
+   (project settings, defaults, resource schemas).
+2. **Save migrations** upgrade a player's save file when the save schema changes.
 
-This will be spotty at best, but a button will appear above `InstanceData`-derived classes that, when pressed, will create a roughly-equivalent Entity, and save it under the same directory. AI-related things and Loot boxes will not be conserved.
+See [Migration tooling](../architecture/migration_tooling.md) for the internals.
 
-## GOAP
+## Upgrading to 1.0
 
-Luckily, this is easy. Simply change your existing GOAPBehaviors to GOAPActions. Instead of being a property, however, prerequisites and effects have moved into functions to override.
+1. Update Godot to **4.4 or later**. Skelerealms 1.0 is built and tested on 4.4.1.
+2. Replace `addons/skelerealms` with the 1.0 release and enable the plugin.
+3. Let the plugin's migration registry run on editor start. It stores the installed
+   version under `skelerealms/__installed_version` and applies any registered
+   project migrations in order. Check the Output panel for migration errors.
+4. Re-import the project (`godot --editor --import` or open it once in the editor)
+   so global classes and `uid://` paths resolve.
+5. Re-save resources that use `@export_file`; Godot 4.4 stores `uid://` paths and
+   older resources may need a fresh save.
+6. Load a development save and verify the systems your game uses. The current save
+   schema version is `2`; `SaveSystem` applies registered migrations from the
+   saved version up to the current one.
 
-## Loot tables, schedules
+If your game added custom save data, keep its migration callbacks registered before
+the first load:
 
-You will have to remake these from scratch. Sorry.
+```gdscript
+SaveSystem.register_migration(2, func(data: Dictionary) -> Dictionary:
+    # Upgrade your custom fields from schema 2 to 3.
+    return data)
+```
 
----
+Plugin migrations do not touch save files, and save migrations do not rewrite
+`ProjectSettings`.
 
-# Migrating from beta 0.8 to beta 0.9 (Godot 4.4)
+## Upgrading from beta 0.8 to beta 0.9 (Godot 4.4)
 
-## Godot version requirement
+This section is kept as a historical note for projects arriving from the beta
+series. It is not required for a 1.0 install.
 
-**Skelerealms beta 0.9 requires Godot 4.4 or later.** Update your engine before updating the plugin.
+### Typed dictionaries
 
-## What changed
+Core framework dictionaries use `Dictionary[KeyType, ValueType]` syntax, a Godot
+4.4 feature. If you subclass or extend any of the following, update your overrides
+to match the typed signatures:
 
-### Typed Dictionaries
+- `SKConfig.skills` -> `Dictionary[StringName, int]`
+- `SKConfig.attributes` -> `Dictionary[StringName, int]`
+- `CombatantComponent.resistances` -> `Dictionary[StringName, float]`
+- `CombatAction.base_damage` -> `Dictionary[StringName, float]`
+- `PlayerComponent.damage_modifiers` -> `Dictionary[StringName, float]`
 
-Core framework dictionaries now use `Dictionary[KeyType, ValueType]` syntax (a Godot 4.4 feature). This improves type safety, editor Inspector display, and autocompletion.
+`@export var` declarations that pass dictionaries to these fields are now
+type-checked by the editor.
 
-If you subclass or extend any of the following, update your overrides to match the new typed signatures:
+### FileAccess return values
 
-- `SKConfig.skills` → `Dictionary[StringName, int]`
-- `SKConfig.attributes` → `Dictionary[StringName, int]`
-- `CombatantComponent.resistances` → `Dictionary[StringName, float]`
-- `CombatAction.base_damage` → `Dictionary[StringName, float]`
-- `PlayerComponent.damage_modifiers` → `Dictionary[StringName, float]`
-
-If you have `@export var` declarations that pass dictionaries to these fields, the editor will now enforce the correct key/value types.
-
-### FileAccess `store_*` return values
-
-In Godot 4.4, `FileAccess.store_string()`, `store_line()`, and related methods return `Error` instead of `void`. The save system now checks `flush()` for errors. If you have custom save code that calls `store_*` methods, update it to check the return value.
+In Godot 4.4, `FileAccess.store_string()`, `store_line()` and related methods return
+`Error` instead of `void`. The save system checks write and flush errors. Custom
+save code should do the same.
 
 ### `@export_file` paths
 
-Godot 4.4 changed `@export_file` to store `uid://` paths instead of `res://` paths. If you have resources or scenes with `@export_file` fields:
+Godot 4.4 changed `@export_file` to store `uid://` paths instead of `res://`
+paths. Re-save affected resources in the editor; Godot resolves `uid://` paths
+transparently at runtime.
 
-1. Re-save them in the Godot 4.4 editor — the paths will be updated automatically.
-2. No code changes are needed; Godot resolves `uid://` paths transparently at runtime.
+### 3D physics interpolation
 
-Skelerealms itself does not use `@export_file` in its scripts, so no framework resources are affected.
-
-### 3D Physics Interpolation
-
-Godot 4.4 adds opt-in 3D physics interpolation. You can enable it in Project Settings → Physics → 3D → `physics_interpolation`. This can improve NPC puppet movement smoothness when their positions are updated in `_physics_process`. This is not enabled by default.
+Godot 4.4 adds opt-in 3D physics interpolation. Enable it under *Project Settings >
+Physics > 3D > `physics_interpolation`* for smoother NPC puppet movement when
+positions are updated in `_physics_process`. It is not enabled by default.
 
 ### Jolt Physics
 
-Godot 4.4 bundles the Jolt physics engine as an alternative backend. Skelerealms is compatible with both Godot Physics and Jolt — all raycasting and collision detection uses the standard API.
+Skelerealms is compatible with both Godot Physics and Jolt; raycasts and collision
+queries use the standard physics API.
 
-## Plugin migration
+## Historical: 0.5 to 0.6
 
-The `beta 0.8 → beta 0.9` plugin migration is a no-op. There are no ProjectSettings key changes or resource schema changes. The migration stub is registered for chain continuity.
+This migration was manual and remains here for legacy projects.
 
-## Action required
+### Instance data
 
-1. Update Godot to **4.4+**.
-2. Replace the `addons/skelerealms` folder with the `beta 0.9` release.
-3. Re-open your project in the Godot 4.4 editor.
-4. If you have subclassed framework components with `@export` dictionaries, update them to use typed dictionary syntax.
-5. Re-save any resources that use `@export_file` annotations.
+A conversion button appears above `InstanceData`-derived classes in the editor. It
+creates a roughly equivalent `SKEntity` and saves it under the same directory.
+AI-related data and loot boxes are not preserved.
+
+### GOAP
+
+Rename GOAP behaviors to GOAP actions. Prerequisites and effects moved from
+properties into functions you override.
+
+### Loot tables and schedules
+
+These must be rebuilt by hand. There is no automated conversion.

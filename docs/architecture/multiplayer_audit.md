@@ -1,6 +1,6 @@
 # Multiplayer-Readiness Audit
 
-> Status: initial audit for Phase 9 — Architecture Hardening.
+> Status: Phase 9 survey, still the reference for multiplayer readiness.
 >
 > Skelerealms was designed around a single-client, single-session assumption.
 > This document catalogues the places that assumption shows up, so projects

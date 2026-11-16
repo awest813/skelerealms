@@ -1,5 +1,10 @@
 # Baseline repairs and flight sandbox
 
+> Historical snapshot (2026-09-24). It records the baseline repair pass that
+> established the Godot 4.4.1/GUT 9.4.0 workflow. Later Phase 12 work resolved the
+> broad teardown leak and shutdown stall described below; current verification lives
+> in [`ROADMAP.md`](../../ROADMAP.md) and [`tests/README.md`](../../tests/README.md).
+
 Implemented against Godot 4.4.1 and GUT 9.4.0. The earlier readiness audit records the original findings; this document describes the resulting changes.
 
 ## Run the flight sandbox

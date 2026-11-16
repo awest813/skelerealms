@@ -1,6 +1,7 @@
 # Migration Tooling
 
-> Status: introduced in Phase 9 — Architecture Hardening.
+> Status: current for plugin `1.0`; introduced in Phase 9 (Architecture
+> Hardening).
 
 Skelerealms has **two** migration surfaces. A plugin upgrade can affect
 either, and it is the framework's responsibility to make both upgrades

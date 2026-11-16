@@ -5,10 +5,16 @@ This is the combined roadmap and framework-status document for Skelerealms.
 
 ## Current snapshot
 
-- **Version target:** `1.0`
+- **Plugin version:** `1.0`
 - **Development status:** active
-- **Stability target:** feature and API stability at `1.0`
-- **Current focus:** 1.0 release stabilization and post-1.0 planning
+- **Stability:** API and save-schema tiers are defined in
+  [`docs/architecture/api_stability.md`](docs/architecture/api_stability.md);
+  Stable surfaces are semver commitments.
+- **Post-1.0 work:** Phase 12 complete - stability/correctness repairs, the
+  genre-agnostic weapon framework, teardown cleanup and a documentation overhaul.
+- **Verification:** 552 framework tests / 1,980 assertions passing, exit code 0,
+  zero leaked instances and zero retained resources (2026-11-15).
+- **Current focus:** game-integration hardening and additive framework work.
 
 ## Framework status
 
@@ -816,4 +822,19 @@ orphans (was 19), verified with `--verbose`.
 `weapon_class`/`ammo_type`/magazine/fire-mode/condition data; fantasy uses
 `&"bow"` (single-shot ammo), `&"melee"` (no ammo) or `SPELL` actions through the
 same component and controller.
+
+### ~~12D  Documentation overhaul~~ ✅
+
+- Rewrote the README around the framework/game boundary, design rules, system map,
+  quick start, repository layout, verification workflow and documentation index.
+- Rebuilt `docs/intro.md` as the documentation home with a complete, grouped index
+  and current verification numbers.
+- Added [`docs/user guide/weapons.md`](docs/user%20guide/weapons.md): data setup,
+  ammo ownership, player and NPC integration, presentation hooks, save/restore,
+  death loot, genre examples and pitfalls.
+- Expanded the quick-start guide with the prepared example, template and existing
+  project paths, verification steps and troubleshooting.
+- Refreshed API stability tiers (including the post-1.0 weapon framework), combat
+  and loot cross-links, the changelog and the docs home.
+- Current verification: **552 tests / 1,980 assertions**, exit code 0, zero leaks.
 

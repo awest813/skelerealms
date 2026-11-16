@@ -5,6 +5,9 @@ Skyrim-style melee, Fallout-style hitscan, and RPG ability/spell hit resolution.
 The system is data-driven, modular, and integrates with the existing
 `DamageableComponent`, `VitalsComponent`, and `NPCComponent` signals.
 
+For equipped weapons with ammunition, reloads, fire modes, condition and NPC
+weapon decisions, use the [weapon layer](weapons.md) on top of this combat stack.
+
 ---
 
 ## Architecture overview
@@ -135,6 +138,17 @@ var result := HitPipeline.resolve_hitscan(
 ```
 
 ---
+
+## Stateful weapons
+
+`HitPipeline.resolve_hitscan()` is the stateless primitive. When a weapon has
+ammunition, reloads, condition, spread or fire modes, drive it through
+`WeaponComponent` and `WeaponController` instead of calling `resolve_hitscan()`
+directly. The controller applies spread and condition scaling, and
+`WeaponPuppetBridge` supplies the muzzle transform and shooter exclusions.
+
+See [Weapons](weapons.md) for the full integration guide and
+[Weapon framework](../architecture/weapon_framework.md) for the contract.
 
 ## NPC combat AI
 
