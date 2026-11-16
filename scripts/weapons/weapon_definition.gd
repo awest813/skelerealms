@@ -71,6 +71,21 @@ enum FireMode {
 ## Damage multiplier at zero condition (1.0 = condition never affects damage).
 @export var condition_min_damage_multiplier: float = 0.6
 
+@export_category("Presentation")
+## Animation requested on the shooter's puppet when this weapon fires. Empty
+## skips the animation hook. The game maps the id to its own animation library.
+@export var fire_animation: StringName = &"fire"
+## Sound id requested when this weapon fires. Empty skips the sound hook.
+@export var fire_sound: StringName = &""
+## Animation requested while reloading. Empty skips the animation hook.
+@export var reload_animation: StringName = &"reload"
+## Sound id requested when a reload starts. Empty skips the sound hook.
+@export var reload_sound: StringName = &""
+## Animation requested on a dry fire. Empty skips the animation hook.
+@export var empty_animation: StringName = &"empty"
+## Sound id requested on a dry fire. Empty skips the sound hook.
+@export var empty_sound: StringName = &""
+
 @export_category("Meta")
 ## Attachment slot tags this weapon supports (genre-agnostic).
 @export var attachment_slots: Array[StringName] = []

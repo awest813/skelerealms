@@ -787,13 +787,21 @@ integration guide.
   condition-scaled damage packet, save/load.
 - `WeaponController` — player input: single/semi/full-auto/burst, ADS, recoil,
   spread, and `resolve_shot()` through `HitPipeline`.
+- `WeaponPuppetBridge` — scene glue for the controller: muzzle transform, shooter
+  physics exclusions, `resolve_shot()`, and data-driven animation/audio signals.
 - `WeaponCombatModule` — NPC AI counterpart: reload when empty, fire when ready
-  and in range, `request_shot` hook for game-side aim/LOS/cover.
-- `WeaponDataComponent` — item bridge so weapons are inventory/equipment items.
+  and in range, LOS/cover raycast with `line_of_sight_blocked`, and suppression
+  hold/decay.
+- `WeaponDataComponent` — item bridge so weapons are inventory/equipment items;
+  `try_restore_equipped()` re-resolves the saved weapon from equipment/inventory.
+- `InventoryComponent.ammo` — quantity-based ammo stacks (add/remove/count/
+  transfer/save) backing `WeaponComponent` reserve ammo for any genre ammo type.
+- `LootDropComponent` — rolls an `SKLootTable` on death, drops the carried
+  inventory, reports currencies, and persists its dropped flag across saves.
 - `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
   `damage_scale` (backward compatible).
-- **Verification** — 41 new tests in `tests/test_weapons.gd`; full suite
-  **530 tests / 1,865 assertions passing**, exit code 0.
+- **Verification** — 59 tests in `tests/test_weapons.gd`; full suite
+  **548 tests / 1,962 assertions passing**, exit code 0, zero leaks.
 
 ### ~~12C  Teardown cleanup~~ ✅
 The suite is now **completely leak-free**: 0 retained resources (was 124) and 0

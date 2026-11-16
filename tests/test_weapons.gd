@@ -626,3 +626,457 @@ func test_npc_holds_fire_without_target() -> void:
 	var before := wc.get_ready_ammo()
 	module._process(module.decision_interval + 0.01)
 	assert_eq(wc.get_ready_ammo(), before)
+
+
+# ── Inventory-backed ammo stacks ─────────────────────────────────────────
+
+
+func _make_inventory(id: String) -> InventoryComponent:
+	var e := _make_entity(id)
+	var inv := InventoryComponent.new()
+	e.add_child(inv)
+	inv.process_mode = Node.PROCESS_MODE_DISABLED
+	return inv
+
+
+func _make_weapon_item(id: String, def: WeaponDefinition) -> SKEntity:
+	var item := _make_entity(id)
+	var ic := ItemComponent.new()
+	item.add_child(ic)
+	var wd := WeaponDataComponent.new()
+	wd.weapon_definition = def
+	ic.add_child(wd)
+	return item
+
+
+## Entity with an inventory and a linked weapon component.
+func _make_armed_actor(id: String) -> Array:
+	var e := _make_entity(id)
+	var inv := InventoryComponent.new()
+	e.add_child(inv)
+	var wc := WeaponComponent.new()
+	e.add_child(wc)
+	wc.process_mode = Node.PROCESS_MODE_DISABLED
+	return [e, inv, wc]
+
+
+func test_inventory_ammo_stacks() -> void:
+	var inv := _make_inventory("inv_ammo")
+	watch_signals(inv)
+	assert_eq(inv.add_ammo(&"rounds", 12), 12)
+	assert_eq(inv.count_ammo(&"rounds"), 12)
+	assert_true(inv.has_ammo(&"rounds", 12))
+	assert_false(inv.has_ammo(&"rounds", 13))
+	assert_eq(inv.add_ammo(&"rounds", -1), 0, "Negative ammo is rejected.")
+	assert_eq(inv.add_ammo(&"", 5), 0, "Empty ammo type is rejected.")
+	assert_eq(inv.remove_ammo(&"rounds", 5), 5)
+	assert_eq(inv.count_ammo(&"rounds"), 7)
+	assert_eq(inv.remove_ammo(&"rounds", 100), 7, "Never removes more than the stack.")
+	assert_eq(inv.count_ammo(&"rounds"), 0)
+	assert_eq(inv.remove_ammo(&"rounds", 1), 0)
+	assert_signal_emit_count(inv, "ammo_changed", 3)
+
+
+func test_inventory_ammo_transfer_and_json_round_trip() -> void:
+	var a := _make_inventory("inv_a")
+	var b := _make_inventory("inv_b")
+	a.add_ammo(&"arrows", 20)
+	assert_true(a.transfer_ammo_to(b, &"arrows", 6))
+	assert_eq(a.count_ammo(&"arrows"), 14)
+	assert_eq(b.count_ammo(&"arrows"), 6)
+	assert_false(a.transfer_ammo_to(b, &"arrows", 100), "Overdraft is rejected.")
+	assert_false(a.transfer_ammo_to(a, &"arrows", 1), "Self-transfer is rejected.")
+	a.add_ammo(&"cells", 3)
+
+	# JSON turns StringName keys into Strings; loading must accept both.
+	var round_tripped: Dictionary = JSON.parse_string(JSON.stringify(a.save()))
+	var loaded := _make_inventory("inv_loaded")
+	loaded.load_data(round_tripped)
+	assert_eq(loaded.count_ammo(&"arrows"), 14)
+	assert_eq(loaded.count_ammo(&"cells"), 3)
+
+
+func test_weapon_reserve_uses_linked_inventory() -> void:
+	var parts := _make_armed_actor("armed")
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	assert_eq(wc.inventory, inv, "A sibling inventory is linked automatically.")
+	wc.equip_weapon(_def())
+	assert_eq(wc.add_ammo(10), 10)
+	assert_eq(inv.count_ammo(&"rounds"), 10, "Reserve ammo is stored as an inventory stack.")
+	assert_eq(wc.get_reserve_ammo(), 10)
+	assert_eq(wc.get_total_ammo(), 14)
+	wc.add_ammo(3, &"arrows")
+	assert_eq(wc.get_reserve_ammo(), 10, "Another ammo type does not change the equipped reserve.")
+
+	for i in 4:
+		wc.try_fire()
+		_clear_cooldown(wc)
+	assert_eq(wc.get_ready_ammo(), 0)
+	assert_true(wc.start_reload())
+	wc._process(1.0)
+	assert_eq(wc.get_ready_ammo(), 3)
+	assert_eq(wc.get_reserve_ammo(), 7)
+	assert_eq(inv.count_ammo(&"rounds"), 7, "Reload consumes the inventory stack.")
+
+	inv.remove_ammo(&"rounds", 7)
+	assert_false(wc.start_reload(), "No stack means no reload.")
+
+
+# ── Weapon restore after load ────────────────────────────────────────────
+
+
+func test_restore_weapon_from_inventory_item() -> void:
+	_make_weapon_item("owned_rifle", _def())
+	var parts := _make_armed_actor("restorer")
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	assert_true(inv.add_to_inventory("owned_rifle"))
+	inv.add_ammo(&"rounds", 7)
+
+	wc.load_data({
+		"equipped_id": "rifle",
+		"magazine_ammo": 2,
+		"chambered": true,
+		"reserve_ammo": 7,
+		"condition": 55.0,
+	})
+	assert_true(wc.try_restore_equipped())
+	assert_eq(wc.equipped.id, &"rifle")
+	assert_eq(wc.magazine_ammo, 2, "Saved magazine state survives restore.")
+	assert_true(wc.chambered)
+	assert_eq(wc.condition, 55.0)
+	assert_eq(wc.get_reserve_ammo(), 7)
+
+
+func test_restore_migrates_legacy_reserve_into_inventory() -> void:
+	_make_weapon_item("legacy_rifle", _def())
+	var parts := _make_armed_actor("legacy_restorer")
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	assert_true(inv.add_to_inventory("legacy_rifle"))
+	# Pre-inventory-stack save: reserve lived only on the weapon component.
+	wc.load_data({"equipped_id": "rifle", "reserve_ammo": 7, "condition": 88.0})
+	assert_true(wc.try_restore_equipped())
+	assert_eq(inv.count_ammo(&"rounds"), 7, "Legacy reserve is seeded into the stack.")
+	assert_eq(wc.get_reserve_ammo(), 7)
+
+
+func test_restore_weapon_from_equipment_slot() -> void:
+	var item := _make_weapon_item("equipped_rifle", _def())
+	var eq := EquippableDataComponent.new()
+	eq.valid_slots = [&"hand"]
+	(item.get_component("ItemComponent") as ItemComponent).add_child(eq)
+
+	var parts := _make_armed_actor("equipment_restorer")
+	var entity: SKEntity = parts[0]
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	var equipment := EquipmentComponent.new()
+	entity.add_child(equipment)
+	assert_true(inv.add_to_inventory("equipped_rifle"))
+	assert_true(equipment.equip(&"equipped_rifle", &"hand"))
+	# Leave it only in the equipment slot so the equipment path is exercised.
+	inv.remove_from_inventory("equipped_rifle")
+
+	wc.load_data({"equipped_id": "rifle", "magazine_ammo": 1, "chambered": true, "condition": 90.0})
+	assert_true(wc.try_restore_equipped())
+	assert_eq(wc.equipped.id, &"rifle")
+	assert_eq(wc.magazine_ammo, 1)
+
+
+func test_restore_weapon_without_matching_item_fails() -> void:
+	var parts := _make_armed_actor("no_weapon_restorer")
+	var wc: WeaponComponent = parts[2]
+	wc.load_data({"equipped_id": "pistol", "magazine_ammo": 3, "chambered": true})
+	assert_false(wc.try_restore_equipped())
+	assert_null(wc.equipped)
+	assert_eq(wc.get_pending_weapon_id(), &"pistol")
+
+
+# ── Puppet bridge ────────────────────────────────────────────────────────
+
+
+func _make_bridge(wc: WeaponComponent) -> Array:
+	var ctrl := _make_controller(wc)
+	var muzzle := Node3D.new()
+	add_child_autofree(muzzle)
+	muzzle.position = Vector3(1, 2, 3)
+	var body := CharacterBody3D.new()
+	add_child_autofree(body)
+	body.position = Vector3(5, 0, 5)
+	var bridge := WeaponPuppetBridge.new()
+	add_child_autofree(bridge)
+	bridge.setup(ctrl, muzzle, body)
+	return [bridge, ctrl, wc, muzzle, body]
+
+
+func test_bridge_muzzle_transform_and_exclusions() -> void:
+	var wc := _make_weapon("bridge_transform")
+	wc.equip_weapon(_def())
+	var s := _make_bridge(wc)
+	var bridge: WeaponPuppetBridge = s[0]
+	var body: CharacterBody3D = s[4]
+	assert_eq(bridge.get_muzzle_position(), Vector3(1, 2, 3))
+	assert_almost_eq(bridge.get_muzzle_direction().length(), 1.0, 0.001)
+	assert_true(bridge.get_exclusions().has(body.get_rid()), "The shooter body is excluded.")
+
+
+func test_bridge_presentation_hooks() -> void:
+	var wc := _make_weapon("bridge_hooks")
+	var def := _def()
+	def.fire_animation = &"rifle_fire"
+	def.fire_sound = &"rifle_shot"
+	def.reload_animation = &"rifle_reload"
+	def.reload_sound = &"rifle_reload_sound"
+	wc.equip_weapon(def)
+	var s := _make_bridge(wc)
+	var bridge: WeaponPuppetBridge = s[0]
+	var ctrl: WeaponController = s[1]
+	watch_signals(bridge)
+	ctrl.pull_trigger()
+	assert_signal_emitted_with_parameters(bridge, "animation_requested", [&"rifle_fire"])
+	assert_signal_emitted_with_parameters(bridge, "sound_requested", [&"rifle_shot"])
+
+	ctrl.release_trigger()
+	wc.add_ammo(5)
+	assert_true(wc.start_reload())
+	assert_signal_emitted_with_parameters(bridge, "animation_requested", [&"rifle_reload"])
+	assert_signal_emitted_with_parameters(bridge, "sound_requested", [&"rifle_reload_sound"])
+
+
+func test_bridge_dry_fire_hook() -> void:
+	var wc := _make_weapon("bridge_dry")
+	var def := _def()
+	def.empty_animation = &"rifle_empty"
+	def.empty_sound = &"rifle_click"
+	wc.equip_weapon(def)
+	var s := _make_bridge(wc)
+	var bridge: WeaponPuppetBridge = s[0]
+	var ctrl: WeaponController = s[1]
+	ctrl.auto_reload = false
+	for i in 4:
+		wc.try_fire()
+		_clear_cooldown(wc)
+	watch_signals(bridge)
+	ctrl.pull_trigger()
+	assert_signal_emitted_with_parameters(bridge, "animation_requested", [&"rifle_empty"])
+	assert_signal_emitted_with_parameters(bridge, "sound_requested", [&"rifle_click"])
+
+
+func test_bridge_resolves_hitscan_from_muzzle() -> void:
+	var wc := _make_weapon("bridge_hit")
+	var def := _def()
+	def.spread = 0.0
+	def.ads_spread = 0.0
+	wc.equip_weapon(def)
+	var ctrl := _make_controller(wc)
+	var muzzle := Node3D.new()
+	add_child_autofree(muzzle)
+	var bridge := WeaponPuppetBridge.new()
+	add_child_autofree(bridge)
+	bridge.setup(ctrl, muzzle, null)
+
+	var target := _make_entity("bridge_target")
+	var damageable := DamageableComponent.new()
+	target.add_child(damageable)
+	var captured: Array = []
+	damageable.damaged.connect(func(info): captured.append(info))
+	var hurtbox := SKHurtbox.new()
+	hurtbox.owner_entity_ref = &"bridge_target"
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2, 2, 2)
+	shape.shape = box
+	hurtbox.add_child(shape)
+	add_child_autofree(hurtbox)
+	hurtbox.position = Vector3(0, 0, -10)
+
+	await get_tree().physics_frame
+	watch_signals(bridge)
+	var result := bridge.resolve_shot(get_viewport().world_3d.direct_space_state)
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_signal_emitted(bridge, "shot_resolved")
+	assert_eq(captured.size(), 1)
+
+
+# ── NPC line of sight / cover / suppression ──────────────────────────────
+
+
+func test_npc_line_of_sight_wall_blocks_shot() -> void:
+	var s := _npc_weapon_scenario(10.0)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	var wall := StaticBody3D.new()
+	add_child_autofree(wall)
+	wall.position = Vector3(0, 1.5, 5)
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 4, 2)
+	shape.shape = box
+	wall.add_child(shape)
+	await get_tree().physics_frame
+
+	watch_signals(module)
+	var before := wc.get_ready_ammo()
+	module._process(module.decision_interval + 0.01)
+	assert_signal_emitted(module, "line_of_sight_blocked")
+	assert_signal_not_emitted(module, "request_shot")
+	assert_eq(wc.get_ready_ammo(), before, "A wall is cover: no ammo is spent.")
+
+
+func test_npc_suppression_holds_fire_then_decays() -> void:
+	var s := _npc_weapon_scenario(10.0)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	module.add_suppression(2.0)
+	assert_false(is_zero_approx(module.suppression))
+	watch_signals(module)
+	var before := wc.get_ready_ammo()
+	module._process(module.decision_interval + 0.01)
+	assert_signal_not_emitted(module, "request_shot")
+	assert_eq(wc.get_ready_ammo(), before)
+	module._process(1.0)
+	assert_signal_emitted(module, "request_shot")
+
+
+func test_npc_suppression_decays_out_of_combat() -> void:
+	var s := _npc_weapon_scenario(10.0)
+	var module: WeaponCombatModule = s[0]
+	var npc: NPCComponent = s[2]
+	npc.in_combat = false
+	module.add_suppression(1.0)
+	module._process(0.25)
+	assert_almost_eq(module.suppression, 0.75, 0.001, "Suppression recovers outside combat.")
+
+
+# ── Loot drop on death ───────────────────────────────────────────────────
+
+
+func _make_item_scene(id: String) -> PackedScene:
+	var root := SKEntity.new()
+	root.name = id
+	root.form_id = StringName(id)
+	var ic := ItemComponent.new()
+	root.add_child(ic)
+	ic.owner = root
+	var packed := PackedScene.new()
+	assert_eq(packed.pack(root), OK)
+	root.free()
+	return packed
+
+
+func _make_loot_entity(id: String, loot_scene: PackedScene) -> Array:
+	var corpse := _make_entity(id)
+	var vitals := VitalsComponent.new()
+	corpse.add_child(vitals)
+	var inv := InventoryComponent.new()
+	corpse.add_child(inv)
+	var loot := LootDropComponent.new()
+	corpse.add_child(loot)
+	var table := SKLootTable.new()
+	var entry := SKLTItem.new()
+	entry.data = loot_scene
+	table.add_child(entry)
+	loot.add_child(table)
+	return [corpse, vitals, inv, loot, table]
+
+
+func test_loot_drop_spawns_table_and_inventory_items() -> void:
+	var loot_scene := _make_item_scene("loot_rifle")
+	var parts := _make_loot_entity("corpse", loot_scene)
+	var inv: InventoryComponent = parts[2]
+	var loot: LootDropComponent = parts[3]
+
+	var carried := _make_entity("carried_gear")
+	var carried_ic := ItemComponent.new()
+	carried.add_child(carried_ic)
+	assert_true(inv.add_to_inventory("carried_gear"))
+
+	var captured: Array = []
+	loot.loot_dropped.connect(func(items: Array[SKEntity], _currencies: Dictionary): captured.append(items))
+	assert_true(loot.drop_loot())
+	assert_true(loot.was_dropped())
+	assert_eq(captured.size(), 1, "Loot is reported exactly once.")
+	assert_eq((captured[0] as Array).size(), 2, "Table item + carried inventory item.")
+	assert_true(_manager.entities.has("loot_rifle"))
+	assert_false(inv.has_item("carried_gear"), "Carried items leave the inventory.")
+	assert_eq(carried_ic.contained_inventory, ItemComponent.NONE)
+
+
+func test_loot_drops_automatically_on_death_once() -> void:
+	var loot_scene := _make_item_scene("death_loot")
+	var parts := _make_loot_entity("dead_actor", loot_scene)
+	var vitals: VitalsComponent = parts[1]
+	var loot: LootDropComponent = parts[3]
+	vitals.set_health(0.0)
+	assert_true(loot.was_dropped(), "Death triggers the drop.")
+	assert_false(loot.drop_loot(), "A second death/drop does nothing.")
+	vitals.set_health(0.0)
+	assert_false(loot.drop_loot())
+
+
+func test_loot_drop_persists_dropped_flag() -> void:
+	var loot_scene := _make_item_scene("saved_loot")
+	var parts := _make_loot_entity("saved_corpse", loot_scene)
+	var loot: LootDropComponent = parts[3]
+	assert_false(loot.was_dropped())
+	var before := loot.save()
+	assert_false(before["dropped"])
+
+	assert_true(loot.drop_loot())
+	var after := loot.save()
+	assert_true(after["dropped"])
+	var fresh := LootDropComponent.new()
+	_manual_free.append(fresh)
+	fresh.load_data(after)
+	assert_true(fresh.was_dropped(), "A restored corpse does not re-roll loot.")
+
+
+# ── Full combat loop save/restore ────────────────────────────────────────
+
+
+func test_combat_loop_save_restore() -> void:
+	var def := _def()
+	var parts := _make_armed_actor("loop_actor")
+	var entity: SKEntity = parts[0]
+	var inv: InventoryComponent = parts[1]
+	var wc: WeaponComponent = parts[2]
+	var vitals := VitalsComponent.new()
+	entity.add_child(vitals)
+
+	var loop_item := _make_weapon_item("loop_rifle", def)
+	var equippable := EquippableDataComponent.new()
+	equippable.valid_slots = [&"hand"]
+	(loop_item.get_component("ItemComponent") as ItemComponent).add_child(equippable)
+	assert_true(inv.add_to_inventory("loop_rifle"))
+	var equipment := EquipmentComponent.new()
+	entity.add_child(equipment)
+	assert_true(equipment.equip(&"loop_rifle", &"hand"))
+
+	wc.equip_weapon(def)
+	wc.add_ammo(9)
+	wc.try_fire()
+	_clear_cooldown(wc)
+	wc.condition = 42.0
+	vitals.set_health(25.0)
+	var saved_weapon := wc.save()
+	var saved_inventory := inv.save()
+	var saved_vitals := vitals.save()
+
+	var fresh := _make_armed_actor("loop_actor_restored")
+	var fresh_entity: SKEntity = fresh[0]
+	var fresh_inv: InventoryComponent = fresh[1]
+	var fresh_wc: WeaponComponent = fresh[2]
+	var fresh_vitals := VitalsComponent.new()
+	fresh_entity.add_child(fresh_vitals)
+	fresh_inv.load_data(saved_inventory)
+	fresh_vitals.load_data(saved_vitals)
+	fresh_wc.load_data(saved_weapon)
+	assert_true(fresh_wc.try_restore_equipped())
+
+	assert_eq(fresh_vitals.vitals["health"], 25.0)
+	assert_eq(fresh_wc.equipped.id, &"rifle")
+	assert_eq(fresh_wc.magazine_ammo, saved_weapon["magazine_ammo"])
+	assert_eq(fresh_wc.get_reserve_ammo(), 9)
+	assert_eq(fresh_wc.condition, 42.0)

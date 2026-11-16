@@ -173,7 +173,7 @@ func move_to_inventory(refID:StringName) -> void:
 func drop() -> void:
 	var e:SKEntity = SKEntityManager.instance.get_entity(contained_inventory) if contained_inventory != NONE else null
 	# Use the entity's forward direction (-Z in Godot) for drop direction
-	var drop_forward := -Basis(e.quaternion).z.normalized() if e else -Basis(parent_entity.quaternion).z.normalized()
+	var drop_forward := -Basis(e.rotation).z.normalized() if e else -Basis(parent_entity.rotation).z.normalized()
 	# This whole bit is genericizing dropping the item in front of the player. It's meant to be used with the player, it should work with anything with a puppet.
 	if in_inventory:
 		var container := SKEntityManager.instance.get_entity(contained_inventory)

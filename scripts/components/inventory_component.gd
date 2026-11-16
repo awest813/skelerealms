@@ -10,12 +10,17 @@ extends SKEntityComponent
 @export var inventory: PackedStringArray
 ## The amount of cash moneys.
 var currencies:Dictionary[StringName, int] = {}
+## Quantity-based ammunition stacks, keyed by ammo type / form id. This is the
+## backing store for [WeaponComponent] reserve ammo, so any genre can define its
+## own ammo types (calibres, energy cells, arrows, ...) as plain data.
+var ammo:Dictionary[StringName, int] = {}
 
 signal added_to_inventory(id:String)
 signal removed_from_inventory(id:String)
 signal inventory_changed
 signal added_money(amount:int)
 signal removed_money(amount:int)
+signal ammo_changed(ammo_type:StringName, total:int)
 
 
 func _init() -> void:
@@ -87,6 +92,63 @@ func remove_money(amount:int, currency:StringName) -> bool:
 	currencies[currency] -= amount
 	dirty = true
 	removed_money.emit(amount)
+	return true
+
+
+## Add quantity-based ammunition. Negative/zero amounts are rejected.
+## Returns the amount added.
+func add_ammo(ammo_type:StringName, amount:int) -> int:
+	if ammo_type == &"" or amount <= 0:
+		return 0
+	ammo[ammo_type] = ammo.get(ammo_type, 0) + amount
+	dirty = true
+	ammo_changed.emit(ammo_type, ammo[ammo_type])
+	return amount
+
+
+## Remove up to [param amount] rounds of [param ammo_type]. Returns how many
+## were actually removed (never negative, never more than the stack).
+func remove_ammo(ammo_type:StringName, amount:int) -> int:
+	if ammo_type == &"" or amount <= 0:
+		return 0
+	var have: int = ammo.get(ammo_type, 0)
+	var take := mini(have, amount)
+	if take <= 0:
+		return 0
+	var left: int = have - take
+	if left <= 0:
+		ammo.erase(ammo_type)
+	else:
+		ammo[ammo_type] = left
+	dirty = true
+	ammo_changed.emit(ammo_type, left)
+	return take
+
+
+## Rounds of [param ammo_type] carried.
+func count_ammo(ammo_type:StringName) -> int:
+	return ammo.get(ammo_type, 0)
+
+
+## Whether at least [param amount] rounds of [param ammo_type] are carried.
+func has_ammo(ammo_type:StringName, amount:int = 1) -> bool:
+	return count_ammo(ammo_type) >= amount
+
+
+## Atomically move ammunition to another inventory. Rejects negative amounts
+## and overdrafts before touching either stack. Returns success.
+func transfer_ammo_to(target:InventoryComponent, ammo_type:StringName, amount:int) -> bool:
+	if not target or target == self or ammo_type == &"":
+		return false
+	if amount < 0:
+		push_warning("InventoryComponent: transfer_ammo_to rejected negative amount %d." % amount)
+		return false
+	if amount == 0:
+		return true
+	if count_ammo(ammo_type) < amount:
+		return false
+	remove_ammo(ammo_type, amount)
+	target.add_ammo(ammo_type, amount)
 	return true
 
 
@@ -179,9 +241,11 @@ func gather_debug_info() -> String:
 	return """
 [b]InventoryComponent[/b]
 	Currency: %s
+	Ammo: %s
 	Inventory: %s
 	""" % [
 		JSON.stringify(currencies, "\t"),
+		JSON.stringify(ammo, "\t"),
 		JSON.stringify(inventory, "\t"),
 	]
 
@@ -191,6 +255,7 @@ func save() -> Dictionary:
 	return {
 		"inventory": Array(inventory),
 		"currencies": currencies,
+		"ammo": ammo,
 	}
 
 
@@ -199,4 +264,12 @@ func load_data(data:Dictionary) -> void:
 	if inv_data is Array:
 		inventory = PackedStringArray(inv_data)
 	currencies.assign(data.get("currencies", currencies))
+	ammo.clear()
+	var ammo_data = data.get("ammo", null)
+	if ammo_data is Dictionary:
+		for key: Variant in ammo_data:
+			var ammo_type := StringName(str(key))
+			var amount := int(ammo_data[key])
+			if ammo_type != &"" and amount > 0:
+				ammo[ammo_type] = amount
 	dirty = false
