@@ -793,7 +793,16 @@ integration guide.
 - `HitPipeline.resolve_hit`/`resolve_hitscan` gained an optional trailing
   `damage_scale` (backward compatible).
 - **Verification** — 41 new tests in `tests/test_weapons.gd`; full suite
-  **529 tests / 1,860 assertions passing**, exit code 0.
+  **530 tests / 1,865 assertions passing**, exit code 0.
+
+### ~~12C  Teardown cleanup~~ ✅
+The suite is now **completely leak-free**: 0 retained resources (was 124) and 0
+orphans (was 19), verified with `--verbose`.
+
+- `tools/schedule_box.gd` frees the placeholder `ScheduleEvent` (+ two
+  `Timestamp`s) it created before a real event arrived, instead of orphaning it.
+- `CellChunkSource` and `WorldLoader` drain failed threaded-load requests so
+  Godot releases the failed load task (previously one `RefCounted` per failure).
 
 **Genre plug-in examples:** post-apoc/modern/sci-fi firearms differ only in
 `weapon_class`/`ammo_type`/magazine/fire-mode/condition data; fantasy uses

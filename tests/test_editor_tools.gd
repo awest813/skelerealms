@@ -13,6 +13,7 @@ const SpanScript := preload("res://addons/skelerealms/tools/span.gd")
 const DoorConnectScript := preload("res://addons/skelerealms/tools/door_connect.gd")
 const TemplateSelectorScript := preload("res://addons/skelerealms/tools/template_selector.gd")
 const ScheduleEditorScene := preload("res://addons/skelerealms/tools/schedule_editor.tscn")
+const ScheduleBoxScene := preload("res://addons/skelerealms/tools/schedule_box_control.tscn")
 
 const AUDIT_DIR := "user://audit_editor_tools"
 const COVEN_DIR := "user://audit_editor_covens"
@@ -26,6 +27,9 @@ var _old_minutes: Variant = null
 var _had_minutes := false
 var _old_hours: Variant = null
 var _had_hours := false
+## Temp nodes created by tests that are not added to the tree (autofree cannot
+## reach them), freed in after_each so they do not leak at exit.
+var _manual_free: Array[Node] = []
 
 
 func before_each() -> void:
@@ -48,6 +52,10 @@ func after_each() -> void:
 	_restore_setting("skelerealms/hours_per_day", _had_hours, _old_hours)
 	_rm_rf(AUDIT_DIR)
 	_rm_rf(COVEN_DIR)
+	for node in _manual_free:
+		if is_instance_valid(node):
+			node.free()
+	_manual_free.clear()
 
 
 func _restore_setting(key: StringName, had: bool, old: Variant) -> void:
@@ -366,6 +374,7 @@ func test_dialogue_editor_validate_button() -> void:
 	assert_true(dlg.title.contains("Issues"), "Dangling choices must be reported.")
 	assert_true(dlg.dialog_text.contains("dangling_choice"), "Issue type must be named.")
 	dlg.queue_free()
+	await get_tree().process_frame
 
 
 # ── Save inspector checksum ────────────────────────────────────────────────
@@ -417,6 +426,7 @@ func test_find_world_searches_subdirectories() -> void:
 
 func _make_schedule_event(from_hour: int, to_hour: int) -> ScheduleEvent:
 	var ev := ScheduleEvent.new()
+	_manual_free.append(ev)
 	ev.name = "Event %d-%d" % [from_hour, to_hour]
 	ev.from = Timestamp.new()
 	ev.from.hour = from_hour
@@ -428,7 +438,7 @@ func _make_schedule_event(from_hour: int, to_hour: int) -> ScheduleEvent:
 
 
 func _make_schedule_editor() -> Control:
-	var ed := (load("res://addons/skelerealms/tools/schedule_editor.tscn") as PackedScene).instantiate()
+	var ed := ScheduleEditorScene.instantiate()
 	add_child_autofree(ed)
 	await get_tree().process_frame
 	return ed
@@ -467,6 +477,22 @@ func test_schedule_editor_grows_tracks() -> void:
 		for a in range(spans.size()):
 			for b in range(a + 1, spans.size()):
 				assert_false(spans[a].overlaps(spans[b]), "No two boxes may share a track overlapped.")
+
+
+func test_schedule_box_frees_placeholder_event() -> void:
+	var ed := await _make_schedule_editor()
+	var box_root := ScheduleBoxScene.instantiate()
+	add_child_autofree(box_root)
+	# The script lives on the inner PanelContainer, not the scene root.
+	var box := box_root.get_child(0)
+	var placeholder: ScheduleEvent = box._placeholder
+	assert_ne(placeholder, null, "An unedited box starts with a placeholder event.")
+	assert_eq(box.editing, placeholder, "The placeholder must be the active event.")
+	var event := _make_schedule_event(2, 4)
+	box.edit(event, ed)
+	assert_false(is_instance_valid(placeholder), "The placeholder must be freed when a real event arrives.")
+	assert_eq(box.editing, event, "The real event must take over.")
+	assert_null(box._placeholder, "No placeholder may remain after editing.")
 
 
 func test_schedule_editor_time_math() -> void:

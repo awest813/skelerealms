@@ -42,6 +42,8 @@ func _process(_delta: float) -> void:
 			_committing = true
 			_finish_load.call_deferred(scene)
 		ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			# Drain the terminal request so the loader releases its load task.
+			ResourceLoader.load_threaded_get(loading_path)
 			_abort("Could not load world: %s" % loading_path)
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			if not progress.is_empty() and last_load_progress != float(progress[0]):

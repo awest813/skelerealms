@@ -35,6 +35,9 @@ func load_chunk(coords: Vector2i, cancelled: SKCancelToken = null) -> Variant:
 			ResourceLoader.THREAD_LOAD_LOADED:
 				break
 			ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+				# Drain the terminal request. Without this the loader keeps the
+				# failed load task alive, leaking a RefCounted per failed cell.
+				ResourceLoader.load_threaded_get(cell.scene_path)
 				return null
 			_:
 				await Engine.get_main_loop().process_frame

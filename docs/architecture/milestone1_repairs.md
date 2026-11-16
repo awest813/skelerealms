@@ -150,18 +150,25 @@ full suite exits **0** (stable across repeated runs), with all 488 tests passing
 - Result: exit code **0**, retained resources dropped from 124 → 7, and the
   access violation is gone.
 
-### Remaining (non-crashing) hygiene
+### Shutdown hygiene — fully clean
 
-Retained resources dropped from **124 → 2** and run orphans from **19 → 16** after
-also fixing three scratch-component leaks (`test_progression`, `test_companions`,
-`test_ai_packages` save/load round-trips now `autofree()` their temporary
-component). The remaining ~16 orphans are pre-existing deferred-`queue_free`
-timing in the editor-tool graph rebuilds; they retain a couple of framework
-scripts at exit but **do not crash the process** and are unrelated to world
-transitions. They are ordinary test-teardown cleanup for a follow-up pass. Do
-**not** run multiple Godot instances against the same `.local/example` project
-concurrently — they share the `.godot` cache and `user://` data and produce
-spurious crashes.
+Retained resources fell **124 → 0** and run orphans **19 → 0**. Beyond the crash fix:
+
+- `test_progression`, `test_companions`, `test_ai_packages` save/load round-trips
+  now `autofree()` their temporary component.
+- `tools/schedule_box.gd` no longer leaks the placeholder `ScheduleEvent` node
+  (+ its two `Timestamp`s) that `_ready()` created before `edit()` replaced it.
+  It is now freed on replacement and on `_exit_tree`, and the schedule-editor
+  tests release their scratch events in `after_each`.
+- `CellChunkSource.load_chunk()` and `WorldLoader._process()` now **drain the
+  threaded request** when a load reaches a terminal failed/invalid status.
+  Without that, Godot keeps the failed load task alive and leaks a `RefCounted`
+  per failure.
+
+The suite now exits with exit code **0**, **no leaked instances**, and **no
+retained resources**. Do **not** run multiple Godot instances against the same
+`.local/example` project concurrently — they share the `.godot` cache and
+`user://` data and produce spurious crashes.
 
 ## Reproducing
 

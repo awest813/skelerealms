@@ -9,6 +9,10 @@ var internal_pos:int
 var internal_size:int
 var editing:ScheduleEvent
 var editor:Control
+## Placeholder event created for a box that has not been edited yet. It is
+## freed as soon as a real event arrives (or when the box leaves the tree) so
+## boxes do not leak one [ScheduleEvent] node + two [Timestamp]s each.
+var _placeholder:ScheduleEvent
 
 signal delete_requested
 
@@ -17,9 +21,16 @@ func _ready() -> void:
 	internal_pos = position.x
 	internal_size = size.x
 	if editing == null:
-		editing = ScheduleEvent.new()
-		editing.from = Timestamp.new()
-		editing.to = Timestamp.new()
+		_placeholder = ScheduleEvent.new()
+		_placeholder.from = Timestamp.new()
+		_placeholder.to = Timestamp.new()
+		editing = _placeholder
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_placeholder):
+		_placeholder.free()
+	_placeholder = null
 
 
 func _on_beginning_point_dragged(offset: Variant) -> void:
@@ -51,6 +62,9 @@ func switch_track(to:int) -> void:
 
 
 func edit(s:ScheduleEvent, e:Control) -> void:
+	if is_instance_valid(_placeholder) and _placeholder != s:
+		_placeholder.free()
+	_placeholder = null
 	editing = s
 	editor = e
 	internal_pos = editor.position_from_time({
