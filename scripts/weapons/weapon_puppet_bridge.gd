@@ -35,7 +35,7 @@ var extra_exclusions: Array[RID] = []
 
 
 func _ready() -> void:
-	if controller != null:
+	if is_instance_valid(controller):
 		setup(controller, muzzle, shooter)
 
 
@@ -45,12 +45,12 @@ func setup(
 	muzzle_marker: Node3D = null,
 	shooter_body: Node3D = null,
 ) -> void:
-	if controller != null and controller != weapon_controller:
+	if is_instance_valid(controller) and controller != weapon_controller:
 		_disconnect_controller()
 	controller = weapon_controller
 	muzzle = muzzle_marker
 	shooter = shooter_body
-	if controller == null:
+	if not is_instance_valid(controller):
 		return
 	if not controller.shot_fired.is_connected(_on_shot_fired):
 		controller.shot_fired.connect(_on_shot_fired)
@@ -61,7 +61,7 @@ func setup(
 
 
 func _disconnect_controller() -> void:
-	if controller == null:
+	if not is_instance_valid(controller):
 		return
 	if controller.shot_fired.is_connected(_on_shot_fired):
 		controller.shot_fired.disconnect(_on_shot_fired)
@@ -110,7 +110,7 @@ func get_exclusions() -> Array[RID]:
 ## Resolve the current shot from the muzzle through [HitPipeline], excluding the
 ## shooter. Returns the pipeline result.
 func resolve_shot(space_state: PhysicsDirectSpaceState3D) -> HitPipeline.HitResult:
-	if controller == null:
+	if not is_instance_valid(controller):
 		return HitPipeline.HitResult.MISSED
 	var result := controller.resolve_shot(
 		space_state,
@@ -125,7 +125,7 @@ func resolve_shot(space_state: PhysicsDirectSpaceState3D) -> HitPipeline.HitResu
 func _get_shooter() -> Node3D:
 	if is_instance_valid(shooter):
 		return shooter
-	if controller != null and controller.weapon_component != null:
+	if is_instance_valid(controller) and is_instance_valid(controller.weapon_component):
 		var entity := controller.weapon_component.parent_entity
 		if entity != null:
 			var psc := entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
@@ -135,7 +135,7 @@ func _get_shooter() -> Node3D:
 
 
 func _get_entity_position() -> Vector3:
-	if controller != null and controller.weapon_component != null:
+	if is_instance_valid(controller) and is_instance_valid(controller.weapon_component):
 		var entity := controller.weapon_component.parent_entity
 		if entity != null:
 			return entity.position
@@ -143,12 +143,17 @@ func _get_entity_position() -> Vector3:
 
 
 func _equipped_definition() -> WeaponDefinition:
-	if controller == null or controller.weapon_component == null:
+	if not is_instance_valid(controller) or not is_instance_valid(controller.weapon_component):
 		return null
 	return controller.weapon_component.equipped
 
 
 func _on_shot_fired(_action: CombatAction) -> void:
+	if is_instance_valid(controller) and not controller._shot_context.is_empty():
+		var shot := controller._shot_context
+		if shot.fire_animation != &"": animation_requested.emit(shot.fire_animation)
+		if shot.fire_sound != &"": sound_requested.emit(shot.fire_sound)
+		return
 	var def := _equipped_definition()
 	if def == null:
 		return

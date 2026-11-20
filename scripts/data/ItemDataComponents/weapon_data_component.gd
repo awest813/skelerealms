@@ -11,6 +11,10 @@ extends ItemDataComponent
 ## The weapon definition this item uses when equipped.
 @export var weapon_definition: WeaponDefinition
 
+## Per-item magazine/chamber/condition, separate from the owner's reserve ammo.
+## ItemComponent persists this state. Empty means a newly authored item.
+var runtime_state:Dictionary = {}
+
 
 func get_type() -> String:
 	return "WeaponDataComponent"

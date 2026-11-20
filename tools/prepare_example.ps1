@@ -1,7 +1,11 @@
-param([string]$GutPath = '')
+param([string]$GutPath = '', [string]$OutputPath = '.local/example')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$hostPath = Join-Path $repo '.local/example'
+$hostPath = [IO.Path]::GetFullPath((Join-Path $repo $OutputPath))
+$localRoot = [IO.Path]::GetFullPath((Join-Path $repo '.local')) + [IO.Path]::DirectorySeparatorChar
+if (-not $hostPath.StartsWith($localRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'OutputPath must be a host directory underneath this repository''s .local directory.'
+}
 $pluginPath = Join-Path $hostPath 'addons/skelerealms'
 # Build a disposable host from an explicit allowlist. Never follow the example's
 # repository symlink: on Windows it may instead be a plain text placeholder.
@@ -29,6 +33,10 @@ if ($GutPath) {
     [IO.File]::WriteAllText($cliPath, $cli)
     $testPath = Join-Path $hostPath 'tests'
     New-Item -ItemType Directory -Force $testPath | Out-Null
+    # Test fixtures are loaded explicitly by GUT; they are not editor assets or
+    # global classes. Avoid compiling them into editor script-documentation
+    # caches, which retain fixture dependency cycles on Godot 4.4.1.
+    [IO.File]::WriteAllText((Join-Path $testPath '.gdignore'), '')
     Get-ChildItem -LiteralPath (Join-Path $repo 'tests') -Filter '*.gd' | ForEach-Object {
         $content = [IO.File]::ReadAllText($_.FullName).Replace('res://scripts/', 'res://addons/skelerealms/scripts/')
         [IO.File]::WriteAllText((Join-Path $testPath $_.Name), $content)

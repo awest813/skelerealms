@@ -157,6 +157,47 @@ Add a `CombatActionModule` node under `NPCComponent`.  Export-assign an array of
 distance-to-target, available resources, and target state, then calls
 `CombatStateMachine.execute_action()` on the NPC's machine.
 
+## Physical arrows and spell projectiles
+
+`CombatProjectile` sweeps each movement segment against bodies and area hurtboxes,
+so a fast arrow cannot skip a thin target between physics ticks. It delegates
+impact to `HitPipeline.resolve_collision()`, preserving the existing block,
+parry, resistance and poise path. The game supplies its visual child nodes:
+
+```gdscript
+var arrow := CombatProjectile.new()
+arrow.speed = 40.0
+arrow.gravity = 9.8
+add_child(arrow)
+arrow.global_position = muzzle.global_position
+arrow.impacted.connect(_on_arrow_impact)
+if not arrow.launch(action, str(actor.name), -muzzle.global_basis.z, shooter_rids, &"bow"):
+    arrow.queue_free()
+```
+
+`launch()` validates the action/direction and can only launch a node once.
+`lifetime` and the action's `hitscan_range` bound travel; here the legacy range
+field means maximum travelled path length. An impact emits `impacted(result,
+position)` once, then frees the projectile; a miss that expires emits `expired`.
+The action is copied at launch, so changing an equipped resource later cannot
+change an arrow already in flight. Supply every shooter collision RID to exclude.
+Clear transient projectiles on world travel or save restoration, as the example
+does; the framework does not serialize their scene-owned flight state.
+
+## Combat save/load lifecycle
+
+`CombatStateMachine.initialize(entity)` is idempotent and wires death from vitals.
+It rejects invalid actions, actors already dead, and resource costs without a
+vitals component. Load completion cancels an in-flight action, disables its
+hitboxes and clears transient block/parry/invulnerability. Saved health and broken
+poise derive Death, Stagger or Idle, so loading a living save after death restores
+the ability to act without replaying a kill reward. Custom controllers may call
+`synchronize_after_load()` after applying their own snapshots.
+
+`CombatActionModule` skips missing/dead/cross-world targets, null action entries,
+unaffordable actions and attacks outside their engagement range. Game-specific
+line-of-sight, navigation and tactics still belong in the consuming AI modules.
+
 ---
 
 ## Signals quick-reference

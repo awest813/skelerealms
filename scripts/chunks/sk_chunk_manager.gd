@@ -59,6 +59,10 @@ var _cancel_tokens: Dictionary = {}
 ## Increments on dispose/restart so in-flight loads from the previous stream
 ## cannot mutate the new stream's active/mounted state.
 var _generation: int = 0
+## Revision of the newest origin request. Loads may finish out of order.
+var _origin_revision: int = 0
+var _desired_active_keys: Dictionary = {}
+var _pending_batches:int = 0
 
 
 func _ready() -> void:
@@ -83,7 +87,10 @@ func update(world_position: Vector3) -> void:
 ## nearest distance from any origin, so chunks closest to any player load first.
 func update_multi(origins: Array[Vector3]) -> void:
 	_normalize_config()
+	_origin_revision += 1
+	var revision := _origin_revision
 	if origins.is_empty():
+		_desired_active_keys.clear()
 		_clear_origin_state()
 		return
 	var generation := _generation
@@ -130,8 +137,17 @@ func update_multi(origins: Array[Vector3]) -> void:
 			(_chunks[key] as SKChunk).last_touched = Time.get_ticks_msec()
 
 	# Load any chunks that need data.
+	_desired_active_keys = next_active_keys.duplicate()
+	# Protect the newest preload zone from eviction by older finishing batches.
+	_preload_keys = next_preload_keys.duplicate()
 	await _load_needed_chunks(all_preload_coords, generation)
 	if generation != _generation:
+		return
+	if revision != _origin_revision:
+		# The latest request owns mount decisions. Late data can stay cached,
+		# but must not reactivate a place the player has already left.
+		_evict_cache()
+		_prune_stale_unloaded_chunks()
 		return
 
 	# Activate newly active chunks.
@@ -148,9 +164,6 @@ func update_multi(origins: Array[Vector3]) -> void:
 	# Deactivate chunks that left the active radius.
 	_deactivate_chunks_not_in(next_active_keys)
 
-	# Refresh preload key set.
-	_preload_keys = next_preload_keys.duplicate()
-
 	# Evict excess cached chunks.
 	_evict_cache()
 	_prune_stale_unloaded_chunks()
@@ -159,6 +172,8 @@ func update_multi(origins: Array[Vector3]) -> void:
 ## Tears down all chunks — unmounts, unloads, and clears internal state.
 func dispose() -> void:
 	_generation += 1
+	_origin_revision += 1
+	_desired_active_keys.clear()
 	# Cancel all in-flight loads.
 	for key: String in _cancel_tokens:
 		(_cancel_tokens[key] as SKCancelToken).cancel()
@@ -179,6 +194,13 @@ func dispose() -> void:
 	_loading_keys.clear()
 	_cancel_tokens.clear()
 	_chunks.clear()
+
+
+## Call after dispose() before freeing the owner to drain cancelled engine
+## loads. The owner must remain in the tree until this coroutine completes.
+func wait_for_idle() -> void:
+	while _pending_batches > 0:
+		await Engine.get_main_loop().process_frame
 
 
 # ---------------------------------------------------------------------------
@@ -314,11 +336,24 @@ func _load_needed_chunks(coords_list: Array[Vector2i], generation: int) -> void:
 
 	var batch := LoadBatch.new()
 	batch.remaining = worker_count
+	if worker_count > 0: _pending_batches += 1
 	for i in worker_count:
 		# Callable dispatch starts each coroutine; the batch signal joins them.
 		_load_worker.call(queue, batch, generation)
 	if batch.remaining > 0:
 		await batch.completed
+	# Another update may already own a load needed by this request. Await those
+	# shared loads too, so a caller does not resume before its ground is ready.
+	while generation == _generation:
+		var waiting := false
+		for coords in coords_list:
+			var chunk:SKChunk = _chunks.get(SKChunkUtils.to_chunk_key(coords)) as SKChunk
+			if chunk != null and chunk.is_loading:
+				waiting = true
+				break
+		if not waiting:
+			break
+		await get_tree().process_frame
 
 
 class LoadBatch extends RefCounted:
@@ -333,6 +368,7 @@ func _load_worker(queue: Array[SKChunk], batch: LoadBatch, generation: int) -> v
 			await _load_chunk(chunk, generation)
 	batch.remaining -= 1
 	if batch.remaining == 0:
+		_pending_batches -= 1
 		batch.completed.emit()
 
 
@@ -404,7 +440,7 @@ func _load_chunk(chunk: SKChunk, generation: int) -> void:
 		chunk.last_touched = Time.get_ticks_msec()
 		_emit("loaded", chunk)
 
-		if _active_keys.has(chunk.key) and not chunk.is_mounted:
+		if _active_keys.has(chunk.key) and _desired_active_keys.has(chunk.key) and not chunk.is_mounted:
 			_mount_chunk(chunk)
 
 	chunk.is_loading = false

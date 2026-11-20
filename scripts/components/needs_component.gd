@@ -62,12 +62,15 @@ func _init() -> void:
 
 func _entity_ready() -> void:
 	# Decay once per in-game minute.
-	GameInfo.minute_incremented.connect(_on_minute)
+	if not GameInfo.minute_incremented.is_connected(_on_minute): GameInfo.minute_incremented.connect(_on_minute)
+	_rebuild_critical_set()
 
 
 ## Set a need to a new value and check thresholds.
 func set_need(need_name: StringName, value: float) -> void:
+	if need_name == &"" or not is_finite(value): return
 	needs[need_name] = clampf(value, 0.0, 1.0)
+	dirty = true
 	_check_threshold(need_name)
 
 
@@ -82,11 +85,16 @@ func get_need(need_name: StringName) -> float:
 
 
 func _on_minute() -> void:
-	if not decay_off_screen and not parent_entity.in_scene:
+	if not decay_off_screen and (not is_instance_valid(parent_entity) or not parent_entity.in_scene):
 		return
-	for need_name: StringName in needs:
+	# Callbacks can add/remove needs. Changes join the next minute's update.
+	for need_name: StringName in needs.keys():
+		if not needs.has(need_name): continue
 		var rate: float = decay_rates.get(need_name, 0.01)
-		needs[need_name] = clampf(needs[need_name] - rate, 0.0, 1.0)
+		if not is_finite(rate) or rate < 0: continue
+		var current:float = needs[need_name]
+		needs[need_name] = clampf((current if is_finite(current) else 1.0) - rate, 0.0, 1.0)
+		dirty = true
 		_check_threshold(need_name)
 	needs_updated.emit()
 
@@ -94,6 +102,7 @@ func _on_minute() -> void:
 func _check_threshold(need_name: StringName) -> void:
 	var value: float = needs.get(need_name, 1.0)
 	var threshold: float = thresholds.get(need_name, 0.2)
+	threshold = clampf(threshold, 0, 1) if is_finite(threshold) else 0.2
 	var was_critical: bool = _critical_set.get(need_name, false)
 	if value < threshold and not was_critical:
 		_critical_set[need_name] = true
@@ -105,15 +114,28 @@ func _check_threshold(need_name: StringName) -> void:
 
 func save() -> Dictionary:
 	dirty = false
-	return {"needs": needs}
+	return {"needs": needs.duplicate()}
 
 
 func load_data(data: Dictionary) -> void:
 	var saved: Variant = data.get("needs", null)
 	if saved is Dictionary:
-		for k: StringName in saved:
-			needs[k] = clampf(float(saved[k]), 0.0, 1.0)
+		for raw_key in saved:
+			var k := StringName(str(raw_key))
+			var value:Variant = saved[raw_key]
+			if k == &"" or not (value is float or value is int) or not is_finite(float(value)): continue
+			needs[k] = clampf(float(value), 0.0, 1.0)
+	_rebuild_critical_set()
 	dirty = false
+
+
+func _rebuild_critical_set() -> void:
+	# Restore bookkeeping silently; loading must not replay quest/GOAP events.
+	_critical_set.clear()
+	for need:StringName in needs:
+		var threshold:float = thresholds.get(need, 0.2)
+		threshold = clampf(threshold, 0, 1) if is_finite(threshold) else 0.2
+		if needs[need] < threshold: _critical_set[need] = true
 
 
 func reset_data() -> void:

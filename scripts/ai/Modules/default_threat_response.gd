@@ -137,9 +137,12 @@ func _stop_vigilance() -> void:
 func _process(delta:float) -> void:
 	if _vigilant_target == &"":
 		return
-	_vigilance_elapsed += delta
-	while _vigilance_elapsed >= vigilance_interval and _vigilant_target != &"":
-		_vigilance_elapsed -= vigilance_interval
+	# Inspector ranges do not constrain script assignments. Clamp invalid
+	# intervals, and coalesce missed ticks after a stall into one current decision.
+	var interval := maxf(vigilance_interval, 0.05)
+	_vigilance_elapsed += maxf(delta, 0.0)
+	if _vigilance_elapsed >= interval:
+		_vigilance_elapsed = fmod(_vigilance_elapsed, interval)
 		_vigilance_tick()
 
 

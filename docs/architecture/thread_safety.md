@@ -1,9 +1,9 @@
 # Thread-Safety Review
 
-> Status: initial audit for Phase 9 — Architecture Hardening.
+> Updated for 1.1.0. Historical Phase 9 notes are retained below where relevant.
 >
-> Skelerealms is a **single-threaded framework**. All autoloads, components,
-> and systems run on Godot's main thread and rely on that for ordering
+> Skelerealms keeps **gameplay state on the main thread**. Autoload state,
+> components and simulation rely on that for ordering
 > guarantees. This document lists the places that assumption is baked in,
 > and the concrete hazards a consumer would hit if they reached for Godot's
 > threading APIs without restraint.
@@ -16,9 +16,13 @@
 > you are on your own. No autoload in this framework is thread-safe.
 
 The engine itself offers `Thread`, `WorkerThreadPool`, and `Mutex` for the
-cases where you genuinely need parallelism (asset loading, background
-pathfinding). Nothing in Skelerealms uses them, and nothing in Skelerealms
-guards against other code using them.
+cases that need parallelism. The internal `SKSceneLoadTask` service uses
+`WorkerThreadPool` only for `ResourceLoader.load()`. Its main-thread factory
+coalesces path/UID aliases, keeps a strong registry until each job is joined, and
+publishes the resource only after task completion. It never instantiates scenes
+or reads NPC/entity state on workers. `SkeleRealmsGlobal` polls completed jobs and
+drains the registry at shutdown. No other gameplay API becomes thread-safe as a
+result of this asset-loading service.
 
 ---
 
@@ -112,7 +116,8 @@ are wrong.
 These are genuinely side-effect-free and safe to call from worker threads:
 
 - `QuestGraphEngine.validate_graph(quest_id)` after registration completes.
-- Reading `SKEntity.position` / `rotation` / `world` (copies; pure data).
+- Reading immutable copies of position/rotation/world captured on the main
+  thread; do not read live entity nodes from a worker or race their lifetime.
 - Pure math helpers in `scripts/granular_navigation/navigation_master.gd`
   (`_heap_push`, `_heap_pop`).
 - `SaveSystem._compute_checksum(text)` on an already-captured string.

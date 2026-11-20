@@ -140,7 +140,7 @@ func _cleanup_stale_entities() -> void:
 		if e.supress_spawning:
 			continue
 		if e.stale_timer >= ProjectSettings.get_setting("skelerealms/entity_cleanup_timer"):
-			remove_entity(e.name)
+			_unload_entity(e.name)
 
 
 ## Drop every entity's cached fade distance so a changed
@@ -159,8 +159,20 @@ func remove_entity(rid: StringName) -> void:
 		push_warning("remove_entity: Entity '%s' not found." % rid)
 		return
 	removed_entities[rid] = true
-	entities[rid].queue_free()
+	_unload_entity(rid)
+
+
+## Cache eviction after a successful save is not a gameplay deletion. The
+## entity can rehydrate from the session snapshot without a tombstone.
+func _unload_entity(rid:StringName) -> void:
+	if not entities.has(rid):
+		return
+	var entity:SKEntity = entities[rid]
 	entities.erase(rid)
+	# Release the stable child name immediately, even if a restore happens in
+	# this same frame before queued deletion is drained.
+	remove_child(entity)
+	entity.queue_free()
 
 
 ## Instantiate and register a new entity from a [PackedScene] template.

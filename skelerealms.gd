@@ -18,7 +18,8 @@ const SaveInspector = preload("res://addons/skelerealms/tools/save_inspector.gd"
 const PluginMigrationRegistry = preload("res://addons/skelerealms/scripts/system/plugin_migration_registry.gd")
 
 ## Plugin version — keep in sync with plugin.cfg.
-const PLUGIN_VERSION := "1.0"
+const PLUGIN_VERSION := "1.6.0"
+var _autoload_paths:Dictionary = {}
 
 ## Container we add the toolbar to
 const container = CONTAINER_SPATIAL_EDITOR_MENU
@@ -81,21 +82,21 @@ func _enter_tree() -> void:
 	add_inspector_plugin(dialogue_editor_plugin)
 	add_inspector_plugin(coven_matrix_plugin)
 	# autoload
-	add_autoload_singleton("SkeleRealmsGlobal", "res://addons/skelerealms/scripts/sk_global.gd")
-	add_autoload_singleton("CovenSystem", "res://addons/skelerealms/scripts/covens/coven_system.gd")
-	add_autoload_singleton("GameInfo", "res://addons/skelerealms/scripts/system/game_info.gd")
-	add_autoload_singleton("SaveSystem", "res://addons/skelerealms/scripts/system/save_system.gd")
-	add_autoload_singleton("CrimeMaster", "res://addons/skelerealms/scripts/crime/crime_master.gd")
-	add_autoload_singleton("DeviceNetwork", "res://addons/skelerealms/scripts/misc/device_network.gd")
-	add_autoload_singleton("QuestSystem", "res://addons/skelerealms/scripts/quests/quest_system.gd")
-	add_autoload_singleton("RadiantSystem", "res://addons/skelerealms/scripts/radiant/radiant_system.gd")
-	add_autoload_singleton("DialogueSystem", "res://addons/skelerealms/scripts/dialogue/dialogue_system.gd")
-	add_autoload_singleton("BarkSystem", "res://addons/skelerealms/scripts/dialogue/bark_system.gd")
-	add_autoload_singleton("CompanionSystem", "res://addons/skelerealms/scripts/companions/companion_system.gd")
-	add_autoload_singleton("PerkSystem", "res://addons/skelerealms/scripts/progression/perk_system.gd")
-	add_autoload_singleton("SpawnTrackerManager", "res://addons/skelerealms/scripts/system/spawn_tracker_manager.gd")
-	add_autoload_singleton("ModLoader", "res://addons/skelerealms/scripts/mods/mod_loader.gd")
-	add_autoload_singleton("SKUIManager", "res://addons/skelerealms/scripts/ui/ui_manager.gd")
+	_ensure_autoload("SkeleRealmsGlobal", "res://addons/skelerealms/scripts/sk_global.gd")
+	_ensure_autoload("CovenSystem", "res://addons/skelerealms/scripts/covens/coven_system.gd")
+	_ensure_autoload("GameInfo", "res://addons/skelerealms/scripts/system/game_info.gd")
+	_ensure_autoload("SaveSystem", "res://addons/skelerealms/scripts/system/save_system.gd")
+	_ensure_autoload("CrimeMaster", "res://addons/skelerealms/scripts/crime/crime_master.gd")
+	_ensure_autoload("DeviceNetwork", "res://addons/skelerealms/scripts/misc/device_network.gd")
+	_ensure_autoload("QuestSystem", "res://addons/skelerealms/scripts/quests/quest_system.gd")
+	_ensure_autoload("RadiantSystem", "res://addons/skelerealms/scripts/radiant/radiant_system.gd")
+	_ensure_autoload("DialogueSystem", "res://addons/skelerealms/scripts/dialogue/dialogue_system.gd")
+	_ensure_autoload("BarkSystem", "res://addons/skelerealms/scripts/dialogue/bark_system.gd")
+	_ensure_autoload("CompanionSystem", "res://addons/skelerealms/scripts/companions/companion_system.gd")
+	_ensure_autoload("PerkSystem", "res://addons/skelerealms/scripts/progression/perk_system.gd")
+	_ensure_autoload("SpawnTrackerManager", "res://addons/skelerealms/scripts/system/spawn_tracker_manager.gd")
+	_ensure_autoload("ModLoader", "res://addons/skelerealms/scripts/mods/mod_loader.gd")
+	_ensure_autoload("SKUIManager", "res://addons/skelerealms/scripts/ui/ui_manager.gd")
 	
 	se_w = Window.new()
 	se = ScheduleEditorPlugin.ScheduleEditor.instantiate()
@@ -187,6 +188,18 @@ func _enter_tree() -> void:
 	add_control_to_container(EditorPlugin.CONTAINER_TOOLBAR, edit_button)
 
 
+func _ensure_autoload(singleton_name:String, path:String) -> void:
+	_autoload_paths[singleton_name] = path
+	if not ProjectSettings.has_setting("autoload/" + singleton_name):
+		add_autoload_singleton(singleton_name, path)
+
+
+func _remove_own_autoload(singleton_name:String) -> void:
+	var expected:String = "*" + str(_autoload_paths.get(singleton_name, ""))
+	if ProjectSettings.get_setting("autoload/" + singleton_name, "") == expected:
+		remove_autoload_singleton(singleton_name)
+
+
 func _exit_tree() -> void:
 	# gizmos
 	remove_node_3d_gizmo_plugin(point_gizmo)
@@ -198,21 +211,21 @@ func _exit_tree() -> void:
 	remove_inspector_plugin(dialogue_editor_plugin)
 	remove_inspector_plugin(coven_matrix_plugin)
 	# autoload
-	remove_autoload_singleton("SkeleRealmsGlobal")
-	remove_autoload_singleton("CovenSystem")
-	remove_autoload_singleton("GameInfo")
-	remove_autoload_singleton("SaveSystem")
-	remove_autoload_singleton("CrimeMaster")
-	remove_autoload_singleton("DeviceNetwork")
-	remove_autoload_singleton("QuestSystem")
-	remove_autoload_singleton("RadiantSystem")
-	remove_autoload_singleton("DialogueSystem")
-	remove_autoload_singleton("BarkSystem")
-	remove_autoload_singleton("CompanionSystem")
-	remove_autoload_singleton("PerkSystem")
-	remove_autoload_singleton("SpawnTrackerManager")
-	remove_autoload_singleton("ModLoader")
-	remove_autoload_singleton("SKUIManager")
+	_remove_own_autoload("SkeleRealmsGlobal")
+	_remove_own_autoload("CovenSystem")
+	_remove_own_autoload("GameInfo")
+	_remove_own_autoload("SaveSystem")
+	_remove_own_autoload("CrimeMaster")
+	_remove_own_autoload("DeviceNetwork")
+	_remove_own_autoload("QuestSystem")
+	_remove_own_autoload("RadiantSystem")
+	_remove_own_autoload("DialogueSystem")
+	_remove_own_autoload("BarkSystem")
+	_remove_own_autoload("CompanionSystem")
+	_remove_own_autoload("PerkSystem")
+	_remove_own_autoload("SpawnTrackerManager")
+	_remove_own_autoload("ModLoader")
+	_remove_own_autoload("SKUIManager")
 
 	remove_control_from_container(container, utility)
 	utility.queue_free()
@@ -232,68 +245,46 @@ func _exit_tree() -> void:
 
 func _enable_plugin() -> void:
 	# settings
-	ProjectSettings.set_setting("skelerealms/actor_fade_distance", 100.0)
-	ProjectSettings.set_setting("skelerealms/entity_cleanup_timer", 300.0)
-	ProjectSettings.set_setting("skelerealms/granular_navigation_sim_distance", 1000.0)
-	ProjectSettings.set_setting("skelerealms/savegame_indents", true)
+	_set_default("skelerealms/actor_fade_distance", 100.0)
+	_set_default("skelerealms/entity_cleanup_timer", 300.0)
+	_set_default("skelerealms/granular_navigation_sim_distance", 1000.0)
+	_set_default("skelerealms/savegame_indents", true)
 	
-	ProjectSettings.set_setting("skelerealms/seconds_per_minute", 2.0)
-	ProjectSettings.set_setting("skelerealms/minutes_per_hour", 31.0)
-	ProjectSettings.set_setting("skelerealms/hours_per_day", 15.0)
-	ProjectSettings.set_setting("skelerealms/days_per_week", 8)
-	ProjectSettings.set_setting("skelerealms/weeks_in_month", 4)
-	ProjectSettings.set_setting("skelerealms/months_in_year", 8)
+	_set_default("skelerealms/seconds_per_minute", 2.0)
+	_set_default("skelerealms/minutes_per_hour", 31.0)
+	_set_default("skelerealms/hours_per_day", 15.0)
+	_set_default("skelerealms/days_per_week", 8)
+	_set_default("skelerealms/weeks_in_month", 4)
+	_set_default("skelerealms/months_in_year", 8)
 	
-	ProjectSettings.set_setting("skelerealms/worlds_path", "res://worlds")
-	ProjectSettings.set_setting("skelerealms/entities_path", "res://entities")
-	ProjectSettings.set_setting("skelerealms/covens_path", "res://covens")
-	ProjectSettings.set_setting("skelerealms/doors_path", "res://doors")
-	ProjectSettings.set_setting("skelerealms/networks_path", "res://networks")
+	_set_default("skelerealms/worlds_path", "res://worlds")
+	_set_default("skelerealms/entities_path", "res://entities")
+	_set_default("skelerealms/covens_path", "res://covens")
+	_set_default("skelerealms/doors_path", "res://doors")
+	_set_default("skelerealms/networks_path", "res://networks")
 	
-	ProjectSettings.set_setting("skelerealms/config_path", "res://sk_config.res")
+	_set_default("skelerealms/config_path", "res://sk_config.res")
 	
-	ProjectSettings.set_setting("skelerealms/mods_path", "res://mods")
+	_set_default("skelerealms/mods_path", "res://mods")
 	
-	ProjectSettings.set_setting("skelerealms/capture_mouse_on_start", false)
+	_set_default("skelerealms/capture_mouse_on_start", false)
 	
-	ProjectSettings.set_setting("skelerealms/entity_archetypes", PackedStringArray([
+	_set_default("skelerealms/entity_archetypes", PackedStringArray([
 		"res://addons/skelerealms/npc_entity_template.tscn",
 		"res://addons/skelerealms/item_entity_template.tscn"
 	]))
 
 
 func _disable_plugin() -> void:
-	# settings
-	ProjectSettings.set_setting("skelerealms/actor_fade_distance", null)
-	ProjectSettings.set_setting("skelerealms/entity_cleanup_timer", null)
-	ProjectSettings.set_setting("skelerealms/granular_navigation_sim_distance", null)
-	ProjectSettings.set_setting("skelerealms/savegame_indents", null)
-	
-	ProjectSettings.set_setting("skelerealms/seconds_per_minute", null)
-	ProjectSettings.set_setting("skelerealms/minutes_per_hour", null)
-	ProjectSettings.set_setting("skelerealms/hours_per_day", null)
-	ProjectSettings.set_setting("skelerealms/days_per_week", null)
-	ProjectSettings.set_setting("skelerealms/weeks_in_month", null)
-	ProjectSettings.set_setting("skelerealms/months_in_year", null)
-	
-	ProjectSettings.set_setting("skelerealms/worlds_path", null)
-	ProjectSettings.set_setting("skelerealms/entities_path", null)
-	ProjectSettings.set_setting("skelerealms/covens_path", null)
-	ProjectSettings.set_setting("skelerealms/doors_path", null)
-	ProjectSettings.set_setting("skelerealms/networks_path", null)
-	
-	ProjectSettings.set_setting("skelerealms/entity_archetypes", null)
-	ProjectSettings.set_setting("skelerealms/config_path", null)
-	ProjectSettings.set_setting("skelerealms/mods_path", null)
-	ProjectSettings.set_setting("skelerealms/capture_mouse_on_start", null)
+	# Project configuration belongs to the game; disabling editor tooling must
+	# not erase authored settings or reset them when the plugin is re-enabled.
+	pass
 
 
-## Run one-shot plugin-version migrations. Operates on ProjectSettings keys
-## and other project-level state that persists across editor sessions.
-##
-## Each migration is keyed by the FROM-version; it executes when the installed
-## version equals that key, then the installed version advances one step.
-## See `docs/architecture/migration_tooling.md` for the contract.
+func _set_default(key:String, value:Variant) -> void:
+	if not ProjectSettings.has_setting(key): ProjectSettings.set_setting(key, value)
+
+
 func _run_plugin_migrations() -> void:
 	var registry := PluginMigrationRegistry.new(PLUGIN_VERSION)
 

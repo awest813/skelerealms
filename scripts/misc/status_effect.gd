@@ -7,6 +7,8 @@ extends Resource
 
 ## The name of this effect.
 @export var name:StringName
+## Whether this effect is included in the owning entity's save data.
+@export var persistent:bool = true
 ## The tags this status effect has.
 @export var tags:Array[StringName] = []
 ## Status effects that this status effect will remove when applied to an entity.
@@ -41,4 +43,26 @@ func on_start_effect(target: StatusEffectHost) -> void:
 
 ## Called when the effect ends.
 func on_end_effect(target: StatusEffectHost) -> void:
+	pass
+
+
+## Runtime state only; resource definition fields come from the effect registry.
+func save_state() -> Dictionary:
+	return {}
+
+
+func load_state(data:Dictionary) -> void:
+	pass
+
+
+## Restore presentation or transient handles after loading saved runtime state.
+## Do not reapply stat changes already persisted by the entity's components.
+## This is separate from on_start_effect to avoid applying a buff twice on load.
+func on_restore_effect(target:StatusEffectHost) -> void:
+	pass
+
+
+## Release game-owned presentation when the host unloads or replaces its state.
+## Unlike on_end_effect, this must not reverse changes in persisted components.
+func on_discard_effect(target:StatusEffectHost) -> void:
 	pass

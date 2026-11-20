@@ -1,5 +1,6 @@
 class_name WorldLoader
 extends Node
+const SceneLoadTask := preload("scene_load_task.gd")
 ## Owns exactly one active world and commits only validated destinations.
 
 var world_paths: Dictionary[String, String] = {}
@@ -12,6 +13,7 @@ var _request_active := false
 var _committing := false
 var _was_paused := false
 var active_world_id: String = ""
+var _scene_task:RefCounted
 
 signal begin_world_loading
 signal world_loading_ready
@@ -30,6 +32,9 @@ func _ready() -> void:
 	_cache_worlds(ProjectSettings.get_setting("skelerealms/worlds_path", "res://worlds"))
 
 func _exit_tree() -> void:
+	if _scene_task:
+		_scene_task.wait()
+		_scene_task = null
 	# Never leave the global loading/pause flags stuck if the host swaps or frees
 	# the loader while a threaded request is still in flight.
 	if _request_active or GameInfo.is_loading:
@@ -39,23 +44,14 @@ func _exit_tree() -> void:
 func _process(_delta: float) -> void:
 	if not _request_active or _committing:
 		return
-	var progress := []
-	match ResourceLoader.load_threaded_get_status(loading_path, progress):
-		ResourceLoader.THREAD_LOAD_LOADED:
-			var scene := ResourceLoader.load_threaded_get(loading_path) as PackedScene
-			if scene == null or not scene.can_instantiate():
-				_abort("Destination is not an instantiable scene: %s" % loading_path)
-				return
-			_committing = true
-			_finish_load.call_deferred(scene)
-		ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			# Drain the terminal request so the loader releases its load task.
-			ResourceLoader.load_threaded_get(loading_path)
-			_abort("Could not load world: %s" % loading_path)
-		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			if not progress.is_empty() and last_load_progress != float(progress[0]):
-				last_load_progress = float(progress[0])
-				load_scene_progess_updated.emit(last_load_progress)
+	if _scene_task == null or not _scene_task.poll(): return
+	var scene:PackedScene = _scene_task.get_scene()
+	_scene_task = null
+	if scene == null or not scene.can_instantiate():
+		_abort("Destination is not an instantiable scene: %s" % loading_path)
+		return
+	_committing = true
+	_finish_load.call_deferred(scene)
 
 ## Returns false if the request cannot begin. Completion is signalled separately.
 func load_world(wid: String) -> bool:
@@ -74,10 +70,7 @@ func load_world(wid: String) -> bool:
 	GameInfo.pause_game(true)
 	begin_world_loading.emit()
 	GameInfo.game_loading.emit(wid)
-	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene", true)
-	if error != OK:
-		_abort("Failed to request world '%s' (error %d)." % [wid, error])
-		return false
+	_scene_task = SceneLoadTask.request(loading_path)
 	return true
 
 func _finish_load(scene: PackedScene) -> void:
@@ -90,6 +83,7 @@ func _finish_load(scene: PackedScene) -> void:
 	active_world_id = _destination_id
 	add_child(next_world)
 	_end_request()
+	last_load_progress = 1.0
 	load_scene_progess_updated.emit(1.0)
 	world_loading_ready.emit()
 	GameInfo.game_loaded.emit()

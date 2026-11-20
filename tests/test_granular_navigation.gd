@@ -5,6 +5,8 @@ extends GutTest
 
 
 class _EntityFixture extends SKEntity:
+	func _enter_tree() -> void:
+		pass
 	func _process(_delta: float) -> void:
 		pass
 

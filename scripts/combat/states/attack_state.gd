@@ -78,7 +78,7 @@ func update(delta:float) -> void:
 ## Queue a combo follow-up during the recovery phase. The action must
 ## appear in the current action's [member CombatAction.combo_links].
 func queue_combo(action:CombatAction) -> bool:
-	if _phase != 2:
+	if _phase != 2 or action == null or not action.validate().is_empty():
 		return false
 	var current := combat_machine._current_action
 	if not current:

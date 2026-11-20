@@ -45,11 +45,24 @@ extends Resource
 
 ## Return true if [param inventory] contains all required ingredients.
 func can_craft(inventory: InventoryComponent) -> bool:
+	if inventory == null or not validate().is_empty():
+		return false
 	for item_id: StringName in ingredients:
 		var required_count: int = ingredients[item_id]
 		if not _has_enough(inventory, item_id, required_count):
 			return false
 	return true
+
+
+## Reject malformed recipes before any ingredients or outputs are changed.
+func validate() -> Array[String]:
+	var issues:Array[String] = []
+	if id == &"": issues.append("missing_id")
+	if output_item == &"" or output_count <= 0: issues.append("invalid_output")
+	if required_skill_level < 0: issues.append("negative_skill_level")
+	for form_id:StringName in ingredients:
+		if form_id == &"" or ingredients[form_id] <= 0: issues.append("invalid_ingredient")
+	return issues
 
 
 ## Return true if the entity has the required skill level.

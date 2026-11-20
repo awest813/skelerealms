@@ -284,6 +284,7 @@ func test_quest_editor_validate_dialogs() -> void:
 		return
 	assert_true(dlg.title.contains("Issues"), "Dangling links must be reported.")
 	assert_true(dlg.dialog_text.contains("dangling_link"), "Issue type must be named.")
+	preload("res://tests/gut_compat.gd").push_errors(self, 1)
 	dlg.queue_free()
 	await get_tree().process_frame
 	var good := _make_quest([_make_quest_node(&"a")])

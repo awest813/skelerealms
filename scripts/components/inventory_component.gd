@@ -14,6 +14,7 @@ var currencies:Dictionary[StringName, int] = {}
 ## backing store for [WeaponComponent] reserve ammo, so any genre can define its
 ## own ammo types (calibres, energy cells, arrows, ...) as plain data.
 var ammo:Dictionary[StringName, int] = {}
+var _transferring_ammo:bool = false
 
 signal added_to_inventory(id:String)
 signal removed_from_inventory(id:String)
@@ -68,6 +69,9 @@ func remove_from_inventory(id:String) -> void:
 	if index == -1: # catch if it doesnt have the item
 		return
 	inventory.remove_at(index)
+	if parent_entity:
+		var equipment = parent_entity.get_node_or_null("EquipmentComponent")
+		if equipment: equipment.unequip_item(StringName(id))
 	# Clear the item's back-pointer so it can be added elsewhere (or dropped)
 	# without looking like it is still contained here.
 	var e = SKEntityManager.instance.entities.get(id) as SKEntity if SKEntityManager.instance else null
@@ -154,7 +158,7 @@ func has_ammo(ammo_type:StringName, amount:int = 1) -> bool:
 ## Atomically move ammunition to another inventory. Rejects negative amounts
 ## and overdrafts before touching either stack. Returns success.
 func transfer_ammo_to(target:InventoryComponent, ammo_type:StringName, amount:int) -> bool:
-	if not target or target == self or ammo_type == &"":
+	if not is_instance_valid(target) or target == self or ammo_type == &"" or _transferring_ammo or target._transferring_ammo:
 		return false
 	if amount < 0:
 		push_warning("InventoryComponent: transfer_ammo_to rejected negative amount %d." % amount)
@@ -163,9 +167,16 @@ func transfer_ammo_to(target:InventoryComponent, ammo_type:StringName, amount:in
 		return true
 	if count_ammo(ammo_type) < amount:
 		return false
-	remove_ammo(ammo_type, amount)
-	target.add_ammo(ammo_type, amount)
-	return true
+	_transferring_ammo = true
+	target._transferring_ammo = true
+	var taken := remove_ammo(ammo_type, amount)
+	var accepted := target.add_ammo(ammo_type, taken) if is_instance_valid(target) else 0
+	if taken != amount or accepted != amount:
+		if accepted > 0 and is_instance_valid(target): target.remove_ammo(ammo_type, accepted)
+		add_ammo(ammo_type, taken)
+	_transferring_ammo = false
+	if is_instance_valid(target): target._transferring_ammo = false
+	return taken == amount and accepted == amount
 
 
 ## Atomically move an item to another inventory. Validates ownership first;
@@ -179,9 +190,19 @@ func transfer_item_to(target:InventoryComponent, id:String) -> bool:
 	if target.inventory.has(id):
 		push_warning("InventoryComponent: cannot transfer '%s' — destination already has it." % id)
 		return false
+	var equipment = parent_entity.get_node_or_null("EquipmentComponent") if parent_entity else null
+	var previous_slots:Dictionary = equipment.equipment_slot.duplicate() if equipment else {}
+	var weapon = parent_entity.get_node_or_null("WeaponComponent") if parent_entity else null
+	var weapon_state:Dictionary = weapon.save().duplicate(true) if weapon and weapon.equipped_item_ref == StringName(id) else {}
 	remove_from_inventory(id)
 	if not target.add_to_inventory(id):
 		add_to_inventory(id) # rollback
+		if equipment:
+			for slot in previous_slots:
+				if previous_slots[slot] == StringName(id): equipment.equip(StringName(id), slot)
+		if weapon and not weapon_state.is_empty():
+			weapon.load_data(weapon_state)
+			weapon.try_restore_equipped()
 		return false
 	return true
 
@@ -198,8 +219,14 @@ func transfer_money_to(target:InventoryComponent, amount:int, currency:StringNam
 		return false
 	if amount == 0:
 		return true
-	remove_money(amount, currency)
-	target.add_money(amount, currency)
+	if not remove_money(amount, currency): return false
+	if not target.add_money(amount, currency):
+		# Restore the source even when an inventory subclass rejects incoming
+		# money; a failed transaction must never consume the payer's balance.
+		currencies[currency] = currencies.get(currency, 0) + amount
+		dirty = true
+		added_money.emit(amount)
+		return false
 	return true
 
 

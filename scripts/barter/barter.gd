@@ -24,10 +24,12 @@ var _haggle_attempts:int = 0
 @export var max_haggle_attempts:int = 3
 ## Reference to the shop being bartered with (set on start_barter).
 var _current_shop:ShopComponent
+var _committing:bool = false
 
 
 ## Begin the barter process.
 func start_barter(vendor:InventoryComponent, customer:InventoryComponent) -> void:
+	if _committing: return
 	if not vendor or not vendor.parent_entity:
 		push_error("BarterSystem: vendor or vendor.parent_entity is null.")
 		return
@@ -81,6 +83,7 @@ func get_haggle_modifier() -> float:
 ## Sell or cancel buying an item. Returns whether it succeeded.
 ## Will return false if the item cannot be sold, or is cancelling a buy.
 func sell_item(item:String) -> bool:
+	if _committing: return false
 	# Skip if no transaction
 	if not current_transaction:
 		return false
@@ -99,6 +102,7 @@ func sell_item(item:String) -> bool:
 ## Buy or cancel selling an item. Returns whether it succeeded.
 ## Will return false if the item cannot be bought, or is cancelling a sell.
 func buy_item(item:String) -> bool:
+	if _committing: return false
 	# Skip if no transaction
 	if not current_transaction:
 		return false
@@ -116,6 +120,7 @@ func buy_item(item:String) -> bool:
 
 ## Cancel the current barter session if applicable.
 func cancel_barter() -> void:
+	if _committing: return
 	if current_transaction:
 		current_transaction = null
 		_current_shop = null
@@ -127,8 +132,24 @@ func cancel_barter() -> void:
 ## The haggle modifier is applied to the buying modifier automatically.
 ## Will return false if either part doesn't have enough money to complete the transaction.
 func accept_barter(selling_modifier:float, buying_modifier:float, currency: StringName) -> bool:
-	if not current_transaction:
+	if _committing or not current_transaction:
 		return false
+	if not is_finite(selling_modifier) or not is_finite(buying_modifier) or selling_modifier < 0 or buying_modifier < 0:
+		return false
+	var tx := current_transaction
+	if not is_instance_valid(tx.vendor) or not is_instance_valid(tx.customer) or tx.vendor == tx.customer:
+		return false
+	var moves:Array[Dictionary] = []
+	var seen:Dictionary = {}
+	for side in [{"ids": tx.selling, "source": tx.customer, "target": tx.vendor}, {"ids": tx.buying, "source": tx.vendor, "target": tx.customer}]:
+		for id:String in side.ids:
+			if seen.has(id) or not SKEntityManager.instance or not side.source.has_item(id) or side.target.has_item(id): return false
+			var entity := SKEntityManager.instance.get_entity(StringName(id))
+			var item := entity.get_node_or_null("ItemComponent") as ItemComponent if entity else null
+			if item == null or not side.source.parent_entity or item.contained_inventory != side.source.parent_entity.name: return false
+			if side.source == tx.customer and _current_shop and not shop_will_accept_item(_current_shop, StringName(id)): return false
+			seen[id] = true
+			moves.append({"source": side.source, "target": side.target, "id": id})
 
 	# Apply haggle discount to buying price
 	var effective_buying_modifier:float = buying_modifier * _haggle_modifier
@@ -141,39 +162,67 @@ func accept_barter(selling_modifier:float, buying_modifier:float, currency: Stri
 	# If customer cash is less than 0 when the balance is applied, return failure
 	if current_transaction.customer.currencies.get(currency, 0) + total < 0: # plus because if buying the total will be negative flow to customer
 		return false
+	var customer_state := _gear_state(tx.customer)
+	var vendor_state := _gear_state(tx.vendor)
+	var completed:Array[Dictionary] = []
+	_committing = true
+	for move in moves:
+		if not move.source.transfer_item_to(move.target, move.id):
+			_rollback_moves(completed)
+			_restore_gear(tx.customer, customer_state)
+			_restore_gear(tx.vendor, vendor_state)
+			_committing = false
+			return false
+		completed.append(move)
 
 	# Move the balance in the correct direction with an atomic transfer.
 	# A positive total flows vendor -> customer (customer sold more);
 	# a negative total flows customer -> vendor (customer bought more).
-	if total > 0:
-		if not current_transaction.vendor.transfer_money_to(current_transaction.customer, total, currency):
-			return false
-	elif total < 0:
-		if not current_transaction.customer.transfer_money_to(current_transaction.vendor, -total, currency):
-			return false
-
-	# Move items
-	#? Could optimize
-	for item in current_transaction.selling:
-		# Move from customer to vendor.
-		var entity = SKEntityManager.instance.get_entity(item)
-		if entity:
-			var ic = entity.get_component("ItemComponent")
-			if ic:
-				ic.move_to_inventory(current_transaction.vendor.parent_entity.name)
-	for item in current_transaction.buying:
-		# Move from vendor to customer.
-		var entity = SKEntityManager.instance.get_entity(item)
-		if entity:
-			var ic = entity.get_component("ItemComponent")
-			if ic:
-				ic.move_to_inventory(current_transaction.customer.parent_entity.name)
+	var paid := true
+	if total > 0: paid = tx.vendor.transfer_money_to(tx.customer, total, currency)
+	elif total < 0: paid = tx.customer.transfer_money_to(tx.vendor, -total, currency)
+	if not paid:
+		_rollback_moves(completed)
+		_restore_gear(tx.customer, customer_state)
+		_restore_gear(tx.vendor, vendor_state)
+		_committing = false
+		return false
 
 	#clean up
 	current_transaction = null
 	_current_shop = null
+	_committing = false
 	ended_barter.emit()
 	return true
+
+
+func _rollback_moves(completed:Array[Dictionary]) -> void:
+	for index in range(completed.size() - 1, -1, -1):
+		var move := completed[index]
+		move.target.transfer_item_to(move.source, move.id)
+
+
+func _gear_state(inventory:InventoryComponent) -> Dictionary:
+	var state:Dictionary = {}
+	if not inventory.parent_entity: return state
+	for name in ["EquipmentComponent", "WeaponComponent"]:
+		var component := inventory.parent_entity.get_node_or_null(name)
+		if component: state[name] = component.save().duplicate(true)
+	return state
+
+
+func _restore_gear(inventory:InventoryComponent, state:Dictionary) -> void:
+	if not inventory.parent_entity: return
+	var equipment = inventory.parent_entity.get_node_or_null("EquipmentComponent")
+	if equipment and state.has("EquipmentComponent"):
+		for slot in equipment.equipment_slot.keys(): equipment.clear_slot(slot)
+		for slot in state.EquipmentComponent.equipment_slot:
+			var item:String = state.EquipmentComponent.equipment_slot[slot]
+			if not item.is_empty(): equipment.equip(StringName(item), StringName(slot))
+	var weapon = inventory.parent_entity.get_node_or_null("WeaponComponent")
+	if weapon and state.has("WeaponComponent"):
+		weapon.load_data(state.WeaponComponent)
+		weapon.try_restore_equipped()
 
 
 ## Determine whether a shop will accept an item or not.

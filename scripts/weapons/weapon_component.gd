@@ -27,6 +27,7 @@ enum FireResult {
 	COOLDOWN,   ## Shot interval has not elapsed.
 	EMPTY,      ## No chambered round (dry fire).
 	BROKEN,     ## Condition reached zero.
+	UNAVAILABLE, ## Invalid definition, dead owner, or reentrant shot.
 }
 
 ## Internal weapon state.
@@ -40,9 +41,13 @@ signal reload_started
 signal reload_finished
 signal condition_changed(value: float)
 signal jammed
+## Restoring persistent state cancels controller trigger/aim transients.
+signal state_restored
 
 ## The currently equipped definition (null if none).
 var equipped: WeaponDefinition = null
+## Inventory item backing this weapon, or empty for a data-only/natural weapon.
+var equipped_item_ref:StringName = &""
 ## Rounds in the magazine (not counting the chambered round).
 var magazine_ammo: int = 0
 ## Whether a round is chambered / nocked and ready to fire.
@@ -72,6 +77,10 @@ var _equip_timer: float = 0.0
 var _reserve_ammo_fallback: int = 0
 ## Weapon id restored from a save, awaiting re-resolution by the host.
 var _pending_weapon_id: StringName = &""
+var _firing:bool = false
+var _reloading:bool = false
+var last_shot:Dictionary = {}
+var _state_revision:int = 0
 
 
 func _init() -> void:
@@ -82,23 +91,33 @@ func _ready() -> void:
 	super._ready()
 	if inventory == null and parent_entity:
 		inventory = parent_entity.get_node_or_null("InventoryComponent") as InventoryComponent
+	link_inventory(inventory)
 
 
 ## Route reserve ammo through an [InventoryComponent]. Passing null unpins the
 ## inventory and falls back to the standalone [member reserve_ammo] counter.
 func link_inventory(inv: InventoryComponent) -> void:
+	if is_instance_valid(inventory) and inventory.removed_from_inventory.is_connected(_on_item_removed):
+		inventory.removed_from_inventory.disconnect(_on_item_removed)
 	inventory = inv
+	if is_instance_valid(inventory): inventory.removed_from_inventory.connect(_on_item_removed)
+
+
+func _on_item_removed(id:String) -> void:
+	if equipped_item_ref != &"" and equipped_item_ref == StringName(id):
+		unequip()
 
 
 ## Reserve rounds available for reloads. Reads the linked inventory's stack when
 ## possible, so weapons and inventories never disagree about carried ammo.
 func get_reserve_ammo() -> int:
-	if inventory != null and equipped != null and equipped.uses_ammo():
+	if is_instance_valid(inventory) and equipped != null and equipped.uses_ammo():
 		return inventory.count_ammo(equipped.ammo_type)
 	return _reserve_ammo_fallback
 
 
 func _process(delta: float) -> void:
+	if not is_finite(delta) or delta < 0: return
 	if _shot_cooldown > 0.0:
 		_shot_cooldown = maxf(_shot_cooldown - delta, 0.0)
 	match _state:
@@ -115,12 +134,19 @@ func _process(delta: float) -> void:
 ## Equip a weapon definition. When [param loaded] is true the weapon starts with
 ## a full magazine and a chambered round (single-shot weapons start chambered).
 ## Reserve ammo is unchanged. Returns false for a null definition.
-func equip_weapon(definition: WeaponDefinition, loaded: bool = true) -> bool:
-	if definition == null:
+func equip_weapon(definition: WeaponDefinition, loaded: bool = true, item_ref:StringName = &"") -> bool:
+	if definition == null or not definition.validate().is_empty():
 		return false
+	if item_ref != &"" and (not is_instance_valid(inventory) or not inventory.has_item(item_ref)):
+		return false
+	if definition == equipped and item_ref != &"" and item_ref == equipped_item_ref:
+		return true
+	_persist_item_state()
+	_state_revision += 1
 	if _state == WeaponState.RELOADING:
 		cancel_reload()
 	equipped = definition
+	equipped_item_ref = item_ref
 	_pending_weapon_id = definition.id
 	_shot_cooldown = 0.0
 	condition = definition.max_condition if definition.uses_condition() else 0.0
@@ -134,6 +160,14 @@ func equip_weapon(definition: WeaponDefinition, loaded: bool = true) -> bool:
 	_equip_timer = maxf(definition.equip_time, 0.0)
 	if _equip_timer <= 0.0:
 		_state = WeaponState.READY
+	var item_data := _weapon_item_data(item_ref)
+	if item_data and item_data.runtime_state.get("weapon_id") == str(definition.id):
+		var saved := item_data.runtime_state
+		magazine_ammo = maxi(0, int(saved.get("magazine_ammo", 0)))
+		chambered = bool(saved.get("chambered", false))
+		condition = float(saved.get("condition", definition.max_condition))
+	_normalize_state()
+	_persist_item_state()
 	dirty = true
 	weapon_equipped.emit(definition)
 	return true
@@ -151,11 +185,15 @@ func equip_from_item(item_ref: StringName, loaded: bool = true) -> bool:
 	var wd := ic.get_component("WeaponDataComponent") as WeaponDataComponent
 	if not wd or wd.weapon_definition == null:
 		return false
-	return equip_weapon(wd.weapon_definition, loaded)
+	return equip_weapon(wd.weapon_definition, loaded, item_ref)
 
 
 ## Unequip the current weapon, clearing its runtime state.
 func unequip() -> void:
+	_state_revision += 1
+	_persist_item_state()
+	equipped_item_ref = &""
+	_pending_weapon_id = &""
 	if equipped == null:
 		return
 	equipped = null
@@ -199,7 +237,7 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 	var type: StringName = ammo_type
 	if type == &"" and equipped != null:
 		type = equipped.ammo_type
-	if inventory != null and type != &"":
+	if is_instance_valid(inventory) and type != &"":
 		var added := inventory.add_ammo(type, amount)
 		dirty = true
 		return added
@@ -210,12 +248,14 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 
 ## Whether a shot can be released right now.
 func can_fire() -> bool:
+	if not _owner_available() or _firing or equipped == null or not equipped.validate().is_empty(): return false
 	if equipped == null or _state != WeaponState.READY or _shot_cooldown > 0.0:
 		return false
 	if equipped.uses_condition() and condition <= 0.0:
 		return false
 	if equipped.uses_ammo() and not chambered:
 		return false
+	if not _can_pay_action(): return false
 	return true
 
 
@@ -225,6 +265,7 @@ func can_fire() -> bool:
 func try_fire() -> FireResult:
 	if equipped == null:
 		return FireResult.NO_WEAPON
+	if not _owner_available() or _firing or not equipped.validate().is_empty(): return FireResult.UNAVAILABLE
 	if _state == WeaponState.EQUIPPING:
 		return FireResult.EQUIPPING
 	if _state == WeaponState.RELOADING:
@@ -236,23 +277,42 @@ func try_fire() -> FireResult:
 	if equipped.uses_ammo() and not chambered:
 		dry_fired.emit()
 		return FireResult.EMPTY
+	if not _can_pay_action(): return FireResult.UNAVAILABLE
 
 	if equipped.uses_ammo():
 		chambered = false
 		if equipped.has_magazine() and magazine_ammo > 0:
 			magazine_ammo -= 1
 			chambered = true
-	_wear_condition()
-	_shot_cooldown = equipped.shot_interval
+	# Commit all shot state before callbacks. A presentation callback may swap
+	# or unequip the weapon, but the released shot keeps its original context.
+	var definition := equipped
+	var action := definition.attack_action.duplicate(true) as CombatAction
+	_firing = true
+	if definition.uses_condition(): condition = maxf(0, condition - definition.condition_wear_per_shot)
+	_shot_cooldown = definition.shot_interval
+	last_shot = {"action": action, "weapon_id": definition.id, "damage_scale": definition.condition_damage_scale(condition),
+		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
+		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
+		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}
+	_persist_item_state()
 	dirty = true
-	fired.emit(equipped.attack_action)
+	var released_condition := condition
+	if is_instance_valid(parent_entity): action.pay_cost(parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent)
+	if definition.uses_condition():
+		condition_changed.emit(released_condition)
+		if released_condition <= 0: jammed.emit()
+	fired.emit(action)
+	_firing = false
 	return FireResult.FIRED
 
 
 ## Begin a reload. Returns false if there is nothing to reload or no reserve.
 func start_reload() -> bool:
+	if not _owner_available() or _reloading or _firing: return false
 	if equipped == null or not equipped.uses_ammo():
 		return false
+	if not equipped.validate().is_empty(): return false
 	if _state != WeaponState.READY:
 		return false
 	if is_ammo_full():
@@ -268,44 +328,67 @@ func start_reload() -> bool:
 ## Interrupt an in-progress reload (e.g. to fire or swap).
 func cancel_reload() -> void:
 	if _state == WeaponState.RELOADING:
+		_state_revision += 1
 		_state = WeaponState.READY
 		_reload_timer = 0.0
 
 
 func _complete_reload() -> void:
-	if equipped == null:
+	if _reloading: return
+	if equipped == null or not _owner_available() or not equipped.validate().is_empty():
 		_state = WeaponState.READY
 		return
+	# Inventory emits ammo_changed during removal. A lifecycle change cancels
+	# this transfer and refunds the original inventory before touching a new gun.
+	_reloading = true
 	if equipped.has_magazine():
 		var need := equipped.magazine_size - magazine_ammo
 		var take := mini(need, get_reserve_ammo())
 		if take > 0:
-			if inventory != null:
-				take = inventory.remove_ammo(equipped.ammo_type, take)
-			else:
-				reserve_ammo -= take
+			take = _take_reload_ammo(take)
+			if take < 0:
+				_reloading = false
+				return
 			magazine_ammo += take
 		if not chambered and magazine_ammo > 0:
 			magazine_ammo -= 1
 			chambered = true
 	else:
 		if not chambered and get_reserve_ammo() > 0:
-			if inventory == null:
-				reserve_ammo -= 1
-				chambered = true
-			elif inventory.remove_ammo(equipped.ammo_type, 1) > 0:
-				chambered = true
+			var take := _take_reload_ammo(1)
+			if take < 0:
+				_reloading = false
+				return
+			chambered = take > 0
 	_state = WeaponState.READY
 	_reload_timer = 0.0
+	_reloading = false
+	_persist_item_state()
 	dirty = true
 	reload_finished.emit()
 
 
+func _take_reload_ammo(amount:int) -> int:
+	var revision := _state_revision
+	var source := inventory
+	var ammo_type := equipped.ammo_type
+	if not is_instance_valid(source):
+		var take := mini(amount, _reserve_ammo_fallback)
+		_reserve_ammo_fallback -= take
+		return take
+	var taken := source.remove_ammo(ammo_type, amount)
+	if revision != _state_revision:
+		if is_instance_valid(source): source.add_ammo(ammo_type, taken)
+		return -1
+	return taken
+
+
 ## Repair condition by [param amount], clamped to the definition maximum.
 func repair(amount: float) -> void:
-	if equipped == null or not equipped.uses_condition() or amount <= 0.0:
+	if equipped == null or not equipped.uses_condition() or not is_finite(amount) or amount <= 0.0:
 		return
 	condition = minf(condition + amount, equipped.max_condition)
+	_persist_item_state()
 	dirty = true
 	condition_changed.emit(condition)
 
@@ -344,9 +427,11 @@ func get_dependencies() -> Array[String]:
 
 
 func save() -> Dictionary:
+	_persist_item_state()
 	dirty = false
 	return {
 		"equipped_id": str(equipped.id) if equipped else str(_pending_weapon_id),
+		"equipped_item_ref": str(equipped_item_ref),
 		"magazine_ammo": magazine_ammo,
 		"chambered": chambered,
 		"reserve_ammo": get_reserve_ammo(),
@@ -355,11 +440,13 @@ func save() -> Dictionary:
 
 
 func load_data(data: Dictionary) -> void:
-	magazine_ammo = int(data.get("magazine_ammo", 0))
+	_state_revision += 1
+	magazine_ammo = maxi(0, int(data.get("magazine_ammo", 0)))
 	chambered = bool(data.get("chambered", false))
 	reserve_ammo = int(data.get("reserve_ammo", 0))
 	condition = float(data.get("condition", 0.0))
 	var id := StringName(str(data.get("equipped_id", "")))
+	equipped_item_ref = StringName(str(data.get("equipped_item_ref", "")))
 	_pending_weapon_id = id
 	# Keep the live definition only if it still matches the saved id; otherwise
 	# the host re-resolves the definition from _pending_weapon_id.
@@ -369,6 +456,9 @@ func load_data(data: Dictionary) -> void:
 	_reload_timer = 0.0
 	_shot_cooldown = 0.0
 	_equip_timer = 0.0
+	_normalize_state()
+	last_shot = {}
+	state_restored.emit()
 	dirty = false
 
 
@@ -386,11 +476,16 @@ func try_restore_equipped() -> bool:
 	if _pending_weapon_id == &"":
 		return false
 	if equipped != null and equipped.id == _pending_weapon_id:
+		if equipped_item_ref != &"" and is_instance_valid(inventory) and not inventory.has_item(equipped_item_ref):
+			unequip()
+			return false
 		_seed_legacy_reserve(_reserve_ammo_fallback)
 		_pending_weapon_id = &""
 		_state = WeaponState.READY
 		_equip_timer = 0.0
 		_shot_cooldown = 0.0
+		_normalize_state()
+		_persist_item_state()
 		dirty = false
 		return true
 	var item_ref := _find_weapon_item(_pending_weapon_id)
@@ -413,8 +508,53 @@ func try_restore_equipped() -> bool:
 	_equip_timer = 0.0
 	_shot_cooldown = 0.0
 	_pending_weapon_id = &""
+	_normalize_state()
+	_persist_item_state()
 	dirty = false
 	return true
+
+
+func _owner_available() -> bool:
+	if not is_instance_valid(parent_entity): return true # Standalone component.
+	if equipped_item_ref != &"" and (not is_instance_valid(inventory) or not inventory.has_item(equipped_item_ref)): return false
+	var vitals := parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	return vitals == null or not vitals.is_dead
+
+
+func _can_pay_action() -> bool:
+	var action := equipped.attack_action
+	if action.stamina_cost <= 0 and action.mana_cost <= 0: return true
+	var vitals := parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent if is_instance_valid(parent_entity) else null
+	return action.can_afford(vitals)
+
+
+func _normalize_state() -> void:
+	if not is_finite(condition): condition = 0
+	condition = maxf(0, condition)
+	if equipped:
+		magazine_ammo = clampi(magazine_ammo, 0, maxi(0, equipped.magazine_size))
+		condition = minf(condition, maxf(0, equipped.max_condition))
+		if not equipped.uses_ammo():
+			magazine_ammo = 0
+			chambered = false
+	elif _pending_weapon_id == &"":
+		magazine_ammo = 0
+		chambered = false
+		condition = 0
+
+
+func _weapon_item_data(ref:StringName) -> WeaponDataComponent:
+	if ref == &"" or not is_instance_valid(SKEntityManager.instance): return null
+	var entity := SKEntityManager.instance.get_entity(ref)
+	var item := entity.get_node_or_null("ItemComponent") as ItemComponent if entity else null
+	return item.get_component("WeaponDataComponent") as WeaponDataComponent if item else null
+
+
+func _persist_item_state() -> void:
+	if equipped == null: return
+	var item := _weapon_item_data(equipped_item_ref)
+	if item:
+		item.runtime_state = {"weapon_id": str(equipped.id), "magazine_ammo": magazine_ammo, "chambered": chambered, "condition": condition}
 
 
 ## Legacy saves stored reserve rounds only on the weapon. Seed the (empty)

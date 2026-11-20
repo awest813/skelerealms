@@ -6,8 +6,8 @@ after setup.
 
 ## Requirements
 
-- **Godot 4.4+** (verified on 4.4.1).
-- **GUT 9.4.0** if you want to run the framework test suite.
+- **Godot 4.6.3 on Windows** for the production validation profile.
+- **GUT 9.6.1** if you want to run the framework test suite.
 - The included host-preparation script is PowerShell. On other platforms, mirror
   its copy steps or use the template repository.
 
@@ -42,12 +42,11 @@ Controls:
 Run the tests:
 
 ```powershell
-godot --headless --verbose --path .local/example `
-  -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+./tools/verify_framework.ps1 -Repeats 2
 ```
 
 See [tests/README.md](../../tests/README.md) for the full inventory and the
-required way to read the true exit code.
+diagnostic gate, pinned dependency paths and true process exit codes.
 
 ## Option 2: start from the template
 

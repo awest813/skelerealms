@@ -1,5 +1,6 @@
 class_name CellChunkSource
 extends SKChunkSource
+const SceneLoadTask := preload("../system/scene_load_task.gd")
 ## SKChunkSource over a [WorldspaceDefinition]: grid coordinates resolve to
 ## cell scenes, loaded hitch-free on worker threads.
 ##
@@ -25,30 +26,13 @@ func load_chunk(coords: Vector2i, cancelled: SKCancelToken = null) -> Variant:
 		return {}
 	if cancelled and cancelled.is_cancelled:
 		return null
-	var error := ResourceLoader.load_threaded_request(cell.scene_path, "PackedScene", true)
-	if error != OK:
-		return null
-	while true:
-		if cancelled and cancelled.is_cancelled:
-			# Drain a completed request so Godot releases its load task.
-			if ResourceLoader.load_threaded_get_status(cell.scene_path) == ResourceLoader.THREAD_LOAD_LOADED:
-				ResourceLoader.load_threaded_get(cell.scene_path)
-			return null
-		match ResourceLoader.load_threaded_get_status(cell.scene_path):
-			ResourceLoader.THREAD_LOAD_LOADED:
-				break
-			ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-				# Drain the terminal request. Without this the loader keeps the
-				# failed load task alive, leaking a RefCounted per failed cell.
-				ResourceLoader.load_threaded_get(cell.scene_path)
-				return null
-			_:
-				await Engine.get_main_loop().process_frame
+	# Requests sharing a scene path share one worker, including across loaders.
+	var task := SceneLoadTask.request(cell.scene_path)
+	while not task.poll():
+		await Engine.get_main_loop().process_frame
 	if cancelled and cancelled.is_cancelled:
-		if ResourceLoader.load_threaded_get_status(cell.scene_path) == ResourceLoader.THREAD_LOAD_LOADED:
-			ResourceLoader.load_threaded_get(cell.scene_path)
 		return null
-	var scene := ResourceLoader.load_threaded_get(cell.scene_path) as PackedScene
+	var scene := task.get_scene()
 	if scene == null or not scene.can_instantiate():
 		return null
 	return {"scene": scene, "cell_id": cell.id, "coords": coords}

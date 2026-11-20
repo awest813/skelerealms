@@ -29,7 +29,8 @@ func setup(states:Array[FSMState]) -> void:
 
 
 func _process(delta: float) -> void:
-	state.update(delta)
+	if state:
+		state.update(maxf(delta, 0.0))
 
 
 ## Transition to a new state by state name. DOes nothing if no state with name found.

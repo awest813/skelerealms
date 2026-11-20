@@ -1,0 +1,68 @@
+name: Framework verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      production_soak:
+        description: Run post-apocalyptic, modern, zombie, sci-fi and space 30-minute gates and package
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows-godot-4-6-3:
+    runs-on: windows-latest
+    timeout-minutes: 190
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare pinned engine and test runner
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .local/godot-4.6.3, .local/gut-9.6.1 | Out-Null
+          Invoke-WebRequest 'https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip' -OutFile .local/godot.zip
+          Expand-Archive .local/godot.zip .local/godot-4.6.3
+          New-Item -ItemType File .local/godot-4.6.3/_sc_ | Out-Null
+          Invoke-WebRequest 'https://github.com/bitwes/Gut/archive/refs/tags/v9.6.1.zip' -OutFile .local/gut.zip
+          Expand-Archive .local/gut.zip .local/gut-9.6.1
+      - name: Import, repeated framework runs and smoke test
+        shell: pwsh
+        run: ./tools/verify_framework.ps1 -Repeats 2
+      - name: Outdoor district and cold save restore
+        shell: pwsh
+        run: ./tools/verify_district.ps1
+      - name: Production genre soaks and package
+        if: github.event_name == 'workflow_dispatch' && inputs.production_soak
+        shell: pwsh
+        run: |
+          ./tools/verify_editor_plugin.ps1
+          ./tools/verify_distribution.ps1
+          ./tools/verify_post_apoc_soak.ps1 -Seconds 1800
+          ./tools/verify_modern_soak.ps1 -Seconds 1800
+          ./tools/verify_zombie_soak.ps1 -Seconds 1800
+          ./tools/verify_scifi_soak.ps1 -Seconds 1800
+          ./tools/verify_space_soak.ps1 -Seconds 1800
+          ./tools/package_addon.ps1 -RequireSpaceSoak
+      - name: Preserve diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: framework-verification
+          path: |
+            .local/verification_logs/
+            .local/post_apoc_soak_logs/
+            .local/modern_soak_logs/
+            .local/zombie_soak_logs/
+            .local/scifi_soak_logs/
+            .local/space_soak_logs/
+            .local/editor_lifecycle_logs/
+            .local/distribution_logs/
+            .local/district_verification/run-*/record.*
+            .local/district_verification/run-*/restore.*
+            .local/district_verification/run-*/report.json
+            .local/releases/
+          if-no-files-found: warn
+          include-hidden-files: true

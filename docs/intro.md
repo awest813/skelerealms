@@ -1,12 +1,14 @@
 # Skelerealms documentation
 
-> Godot 4.4+ · plugin `1.0` · post-1.0 Phase 12 complete · 588 tests / 2,080
-> assertions verified on 2026-11-15.
+> Windows / Godot 4.6.3 · plugin `1.6.0` · 806 tests / 5,290
+> assertions verified on 2026-11-20.
 
 Skelerealms is an extensible, genre-agnostic framework for persistent open-world
 RPGs. It provides the world simulation, character, combat, narrative, UI and
 persistence layers behind games such as post-apocalyptic, sci-fi, fantasy, modern
-and RPG-heavy shooters. It ships no story, content, balance, art or gameplay loop.
+and RPG-heavy shooters. Ashen Ward, Dead Signal, Clear Line, Last Light and Starward Relay exercise
+the integration contracts; a finished game's content and presentation remain
+the consuming project's responsibility.
 
 These pages cover concepts, setup, systems and architecture. Class methods and
 properties are documented in-engine as doc comments; open the class in the Godot
@@ -17,9 +19,11 @@ editor or use the built-in help.
 | If you want to... | Read |
 |---|---|
 | Set up a project in minutes | [Quick start](user%20guide/quick_start.md) |
+| Check the production contract and release gates | [Production readiness](architecture/production_readiness.md) |
 | Understand the core model | [Entities and components](concepts/entities.md), [Worlds](concepts/worlds.md) |
 | Build a character or NPC | [Components](user%20guide/components.md), [Entities](user%20guide/entities.md), [NPCs](user%20guide/npcs.md) |
 | Build combat and firearms | [Combat](user%20guide/combat.md), [Weapons](user%20guide/weapons.md) |
+| Build a fantasy RPG with melee, bows and magic | [Fantasy games](user%20guide/fantasy_games.md) |
 | Build items, loot and progression | [Loot tables](user%20guide/loot_tables.md), [Progression](user%20guide/progression.md) |
 | Build quests and dialogue | [Quests](user%20guide/quests.md), [Dialogue](user%20guide/dialogue.md) |
 | Ship a save system | [Save system](user%20guide/save_system.md) |
@@ -171,10 +175,11 @@ requires, and a game can replace default AI modules, UI and content freely.
 
 ## Current state
 
-- **Plugin version:** `1.0`.
-- **Godot:** 4.4+ (verified on 4.4.1); compatible with Godot Physics and Jolt.
-- **Tests:** 588 tests / 2,080 assertions across 32 scripts, exit code 0 with no
-  leaked instances or retained resources (2026-11-15).
+- **Plugin version:** `1.6.0`.
+- **Production engine:** Godot 4.6.3 on Windows, with GUT 9.6.1.
+- **Tests:** 806 tests / 5,290 assertions across 48 scripts, exit code 0 with no
+  leaked-instance or retained-resource warnings (2026-11-20). See the
+  [production readiness contract](architecture/production_readiness.md) for evidence and limitations.
 - **Post-1.0 work:** Phase 12 is complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and
   a full-framework mechanic hardening pass.
@@ -185,3 +190,5 @@ requires, and a game can replace default AI modules, UI and content freely.
 Development is driven by a real game project: framework fixes and hardening flow
 back upstream as they are proven in use. Game-specific content and balance belong
 in that game's repository, not here.
+
+Spaceflight: [Starlane Frontier](../example/SPACE_README.md) and the [space release profile](architecture/space_readiness.md).

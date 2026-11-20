@@ -129,7 +129,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_handle_mouse_look(event as InputEventMouseMotion)
 
 
@@ -185,6 +185,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _set_crouch(crouching: bool) -> void:
+	if not crouching and _is_crouching and not can_stand():
+		return
+	# A missing crouch shape must never disable the actor's only collision.
+	if crouching and _crouching_collision == null:
+		return
 	_is_crouching = crouching
 	if _standing_collision:
 		_standing_collision.disabled = crouching
@@ -195,6 +200,20 @@ func _set_crouch(crouching: bool) -> void:
 		_crouch_tween.kill()
 	_crouch_tween = create_tween()
 	_crouch_tween.tween_property(self, "_crouch_offset", target_offset, 0.15)
+
+
+## Test the authored standing volume before uncrouching under a ceiling.
+func can_stand() -> bool:
+	if _standing_collision == null or _standing_collision.shape == null or not is_inside_tree():
+		return true
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _standing_collision.shape
+	query.transform = _standing_collision.global_transform
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	# Ignore touching floor surfaces; only actual overlap blocks standing.
+	query.margin = 0.0
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 func _update_headbob(delta: float, direction: Vector3) -> void:

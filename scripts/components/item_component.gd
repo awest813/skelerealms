@@ -13,6 +13,7 @@ const NONE:StringName = &""
 	get:
 		return contained_inventory
 	set(val):
+		_containment_revision += 1
 		contained_inventory = val
 		dirty = true
 		if parent_entity:
@@ -43,6 +44,7 @@ var stolen:bool ## If this has been stolen or not.
 var durability:float ## This item's durability, if your game has condition/durability mechanics like Fallout or Morrowind.
 var psc:PuppetSpawnerComponent
 var inv:InteractiveComponent
+var _containment_revision:int = 0
 
 
 ## Shorthand to get an item component for an entity by ID.
@@ -181,6 +183,7 @@ func move_to_inventory(refID:StringName) -> void:
 
 ## Drop this on the ground.
 func drop() -> void:
+	if not is_instance_valid(parent_entity) or not is_instance_valid(SKEntityManager.instance): return
 	var e:SKEntity = SKEntityManager.instance.get_entity(contained_inventory) if contained_inventory != NONE else null
 	# Use the entity's forward direction (-Z in Godot) for drop direction
 	var drop_forward := -Basis(e.rotation).z.normalized() if e else -Basis(parent_entity.rotation).z.normalized()
@@ -190,39 +193,26 @@ func drop() -> void:
 		var container_ic := container.get_component(&"InventoryComponent") if container else null
 		if container_ic:
 			container_ic.remove_from_inventory(parent_entity.name)
-
-	# raycast in front of puppet if possible to do wall check
-	if e and e.in_scene and psc:
-		if psc.puppet:
-			# construct raycast
-			var from = parent_entity.position + Vector3(0, 1.5, 0)
-			var to = parent_entity.position + Vector3(0, 1.5, 0) + (drop_forward * DROP_DISTANCE)
-			var query = PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, SkeleRealmsGlobal.get_child_rids(psc.puppet))
-			await get_tree().physics_frame
-			var space = (psc.puppet as Node3D).get_world_3d().direct_space_state
-			var res = space.intersect_ray(query)
-			if res.is_empty():
-				# spawn in front
-				parent_entity.position = to
-				contained_inventory = NONE
-				psc.spawn()
-				return
-			else:
-				# if hit something, spawn at hit position, offset by item radius
-				var hit_pos:Vector3 = res["position"]
-				var hit_normal:Vector3 = res.get("normal", -drop_forward).normalized()
-				if item_radius > 0.0:
-					hit_pos += hit_normal * item_radius
-				parent_entity.position = hit_pos
-				contained_inventory = NONE
-				psc.spawn()
-				return
-
-	parent_entity.position = parent_entity.position + Vector3(0, 1.5, 0)
-
+			if in_inventory: return # A removal callback transferred it elsewhere.
 	contained_inventory = NONE
-	if psc:
-		psc.spawn()
+	var revision := _containment_revision
+	var origin := (e.position if e else parent_entity.position) + Vector3(0, 1.5, 0)
+	var source_spawner := e.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent if e else null
+	var source_puppet := source_spawner.puppet as Node3D if source_spawner and is_instance_valid(source_spawner.puppet) else null
+	if is_instance_valid(source_puppet) and source_puppet.is_inside_tree():
+		# The item puppet is hidden while carried. Query from the owner's live
+		# physics world and exclude its entire collision tree, including its root.
+		await get_tree().physics_frame
+		if not is_instance_valid(parent_entity) or revision != _containment_revision or in_inventory: return
+		if is_instance_valid(source_puppet) and source_puppet.is_inside_tree():
+			var exclusions:Array[RID] = []
+			if source_puppet is CollisionObject3D: exclusions.append(source_puppet.get_rid())
+			for node in source_puppet.find_children("*", "CollisionObject3D", true, false): exclusions.append(node.get_rid())
+			var query := PhysicsRayQueryParameters3D.create(origin, origin + drop_forward * DROP_DISTANCE, 0xFFFFFFFF, exclusions)
+			var hit := source_puppet.get_world_3d().direct_space_state.intersect_ray(query)
+			origin = origin + drop_forward * DROP_DISTANCE if hit.is_empty() else hit.position + hit.normal.normalized() * maxf(0, item_radius)
+	parent_entity.position = origin
+	if is_instance_valid(psc): psc.spawn()
 
 
 ## Interact with this item. Called from [InteractiveComponent].
@@ -265,7 +255,9 @@ func get_component(c:String) -> ItemDataComponent:
 
 func save() -> Dictionary:
 	dirty = false
+	var weapon_data := get_component("WeaponDataComponent") as WeaponDataComponent
 	return {
+		"weapon_runtime" = weapon_data.runtime_state.duplicate(true) if weapon_data else {},
 		"contained_inventory" = str(contained_inventory),
 		"item_owner" = str(item_owner),
 		"stolen" = stolen,
@@ -275,6 +267,12 @@ func save() -> Dictionary:
 
 
 func load_data(data:Dictionary) -> void:
+	# Cancel a pending drop even when an older snapshot omits containment.
+	_containment_revision += 1
+	var weapon_data := get_component("WeaponDataComponent") as WeaponDataComponent
+	if weapon_data:
+		var state:Variant = data.get("weapon_runtime", {})
+		weapon_data.runtime_state = state.duplicate(true) if state is Dictionary else {}
 	var ci = data.get("contained_inventory", null)
 	if ci != null:
 		contained_inventory = StringName(ci)

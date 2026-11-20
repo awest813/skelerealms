@@ -12,6 +12,7 @@ extends FSMMachine
 var entity:SKEntity
 ## The action currently being executed, if any.
 var _current_action:CombatAction
+var _initialized:bool = false
 
 ## Emitted when the combat state changes, with the state name as a StringName.
 signal combat_state_changed(state_name:StringName)
@@ -34,6 +35,8 @@ func _init() -> void:
 ## Initialize the combat state machine with all combat states.
 ## Call this after adding to the scene tree.
 func initialize(p_entity:SKEntity) -> void:
+	if _initialized or not is_instance_valid(p_entity):
+		return
 	entity = p_entity
 	initial_state = "Idle"
 	var states:Array[FSMState] = [
@@ -45,17 +48,25 @@ func initialize(p_entity:SKEntity) -> void:
 		CombatDeathState.new(),
 	]
 	setup(states)
+	_initialized = true
+	SaveSystem.load_complete.connect(synchronize_after_load)
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and not vitals.dies.is_connected(die):
+		vitals.dies.connect(die)
+	synchronize_after_load()
 
 
 ## Request execution of a [CombatAction]. Returns false if the entity
 ## cannot currently act (wrong state, insufficient resources, etc.).
 func execute_action(action:CombatAction) -> bool:
 	# Can only act from idle
-	if not state or state.name != "Idle":
+	if not can_act() or action == null or not action.validate().is_empty():
 		return false
 
 	# Check resource cost
 	var vitals:VitalsComponent = entity.get_component("VitalsComponent") as VitalsComponent
+	if not vitals and (action.stamina_cost > 0.0 or action.mana_cost > 0.0):
+		return false
 	if vitals and not action.can_afford(vitals):
 		return false
 
@@ -88,13 +99,40 @@ func apply_knockdown(duration:float = CombatKnockdownState.DEFAULT_KNOCKDOWN_DUR
 
 ## Transition to the death state.
 func die() -> void:
+	if not _initialized or (state and state.name == "Death"):
+		return
 	_current_action = null
 	transition("Death")
 
 
 ## Whether the entity can currently execute an action.
 func can_act() -> bool:
-	return state != null and state.name == "Idle"
+	if not is_instance_valid(entity) or state == null or state.name != "Idle":
+		return false
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	return vitals == null or not vitals.is_dead
+
+
+## Saves persist entity vitals/poise, not an in-flight attack or trigger. Cancel
+## transient actions after restore, then derive Death/Stagger/Idle from saved
+## state. This also permits loading an earlier living save after dying.
+func synchronize_after_load() -> void:
+	if not _initialized or not is_instance_valid(entity):
+		return
+	_current_action = null
+	hitbox_active.emit(false)
+	var combatant := entity.get_node_or_null("CombatantComponent") as CombatantComponent
+	if combatant:
+		combatant.blocking = false
+		combatant.parrying = false
+		combatant.invincible = false
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
+		die()
+	elif combatant and combatant._poise_is_broken:
+		transition("Stagger")
+	else:
+		transition("Idle")
 
 
 ## Queue a combo follow-up while the current attack is in recovery.

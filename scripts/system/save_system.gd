@@ -21,7 +21,7 @@ extends Node
 
 
 ## The current save schema version. Increment when the save format changes.
-const SAVE_SCHEMA_VERSION: int = 2
+const SAVE_SCHEMA_VERSION: int = 3
 
 ## Called when the savegame is complete.
 ## Use this to, for example, freeze the game until complete, or tell the netity manager to clean up stale entities.
@@ -52,6 +52,7 @@ var _snapshot: Dictionary = {}
 func _ready() -> void:
 	# Register built-in migrations
 	register_migration(1, _migrate_v1_to_v2)
+	register_migration(2, _migrate_v2_to_v3)
 
 
 func _exit_tree() -> void:
@@ -69,14 +70,15 @@ func register_migration(from_version: int, migration: Callable) -> void:
 ## Save the game and write it to user://saves directory.
 ## [param slot_name]: optional name for the save slot (e.g. "quicksave", "slot_1").
 ## If empty, falls back to a datetime string.
-## Returns without saving if a save is already in progress.
-func save(slot_name: String = "") -> void:
+## Returns true only after the new slot is committed. False preserves the prior
+## slot when validation, a concurrent save, a world transition or I/O rejects it.
+func save(slot_name: String = "") -> bool:
 	if _saving or GameInfo.is_loading:
 		push_warning("SaveSystem: save() called during a save or world transition. Ignoring.")
-		return
+		return false
 	if not slot_name.is_empty() and not _valid_slot_name(slot_name):
 		push_error("SaveSystem: invalid save slot name '%s'. Use letters, digits, '_' or '-'." % slot_name)
-		return
+		return false
 	_saving = true
 
 	var save_data = {
@@ -104,6 +106,7 @@ func save(slot_name: String = "") -> void:
 	if SKEntityManager.instance:
 		for rid: StringName in SKEntityManager.instance.removed_entities:
 			entities.erase(rid)
+		save_data["removed_entities"] = SKEntityManager.instance.removed_entities.keys().map(func(id): return str(id))
 	save_data["entity_data"] = entities
 
 	# Always stamp with current schema version after merge
@@ -133,7 +136,7 @@ func save(slot_name: String = "") -> void:
 	if not file:
 		push_error("SaveSystem: Failed to open tmp file for writing: 'user://saves/%s'." % tmp_name)
 		_saving = false
-		return
+		return false
 	file.store_string(save_text)
 	file.flush()
 	var flush_ok := file.get_error() == OK
@@ -142,14 +145,14 @@ func save(slot_name: String = "") -> void:
 	file.close()
 	if not flush_ok:
 		_saving = false
-		return
+		return false
 
 	# Atomically rename .tmp -> .dat, replacing any existing save for this slot.
 	var dir := DirAccess.open("user://saves/")
 	if not dir:
 		push_error("SaveSystem: Failed to open saves directory for rename operation.")
 		_saving = false
-		return
+		return false
 	# Keep the previous known-good save as a one-generation backup so a
 	# corrupted slot can be recovered by load_game(). Only back up a file
 	# that still passes integrity, so corruption never overwrites a good backup.
@@ -164,11 +167,12 @@ func save(slot_name: String = "") -> void:
 	if err != OK:
 		push_error("SaveSystem: Failed to rename '%s' to '%s' (error %d)." % [tmp_name, file_name, err])
 		_saving = false
-		return
+		return false
 
 	_snapshot = save_data.duplicate(true)
 	_saving = false
 	save_complete.emit()
+	return true
 
 
 ## Load the most recent savegame, if applicable.
@@ -271,11 +275,19 @@ func restore_snapshot(save_data: Dictionary) -> bool:
 
 	# Entity resolution must use the requested slot, not the newest disk save.
 	_snapshot = save_data.duplicate(true)
+	# Tombstones belong to the selected snapshot, not the session being replaced.
+	# In particular, loading an earlier save must restore consumed ingredients.
+	manager.removed_entities.clear()
+	for id:Variant in save_data.get("removed_entities", []):
+		manager.removed_entities[StringName(str(id))] = true
 
 	# Reset to default state if it doesn't have an entry in the save data
-	for e in manager.entities:
+	for e in manager.entities.keys():
 		if not entity_data.has(e):
-			manager.entities[e].reset_data()
+			if manager.removed_entities.has(e) or not manager.entities[e].unique:
+				manager._unload_entity(e)
+			else:
+				manager.entities[e].reset_data()
 	# load entity data - loop through all data, get entity (spawning it if it isn't there), call load
 	for data in entity_data:
 		var entity = manager.get_entity(data)
@@ -329,6 +341,11 @@ func _valid_snapshot(data: Dictionary) -> bool:
 			return false
 	if not data.get("other_data", {}) is Dictionary:
 		return false
+	if not data.get("removed_entities", []) is Array:
+		return false
+	for id:Variant in data.get("removed_entities", []):
+		if not id is String or id.is_empty() or data["entity_data"].has(id):
+			return false
 	for section in ["game_info", "other_data"]:
 		for value: Variant in data.get(section, {}).values():
 			if not value is Dictionary:
@@ -498,4 +515,12 @@ func _migrate_v1_to_v2(data: Dictionary) -> Dictionary:
 			node_data["world_time"] = node_data[&"world_time"]
 			node_data.erase(&"world_time")
 
+	return data
+
+
+## v3 persists deliberate entity deletion separately from cache eviction.
+## Older saves contain no durable tombstone history to recover.
+func _migrate_v2_to_v3(data:Dictionary) -> Dictionary:
+	if not data.has("removed_entities"):
+		data["removed_entities"] = []
 	return data

@@ -34,6 +34,13 @@ class _NpcPresence extends NPCComponent:
 		pass
 
 
+class _CountingThreat extends ThreatModule:
+	var decision_count:int = 0
+	func _vigilance_tick() -> void:
+		decision_count += 1
+		super._vigilance_tick()
+
+
 ## Inventory stub for pure money/transfer logic (no tree dependencies).
 class _StubInventory extends InventoryComponent:
 	func _ready() -> void:
@@ -203,6 +210,32 @@ func test_vigilance_disengages_out_of_range() -> void:
 	module._process(0.15)
 	assert_false(npc.in_combat)
 	assert_eq(module._vigilant_target, &"")
+
+
+func test_vigilance_invalid_intervals_cannot_busy_loop() -> void:
+	var npc := _make_npc("npc_interval")
+	var module := _make_module(npc)
+	_make_raider("raider_interval", Vector3(0, 0, 15))
+	_arm_vigilance(npc, module, "raider_interval")
+	watch_signals(npc)
+	for interval in [0.0, -1.0]:
+		module.vigilance_interval = interval
+		module._process(0.15)
+		assert_true(module._vigilance_elapsed >= 0.0)
+		assert_true(module._vigilance_elapsed < 0.05)
+	assert_signal_emit_count(npc, "warning", 1)
+
+
+func test_vigilance_coalesces_missed_ticks_after_stall() -> void:
+	var npc := _make_npc("npc_stall")
+	var module := _CountingThreat.new()
+	_track(module)
+	module.link(npc)
+	_make_raider("raider_stall", Vector3(0, 0, 15))
+	_arm_vigilance(npc, module, "raider_stall")
+	module._process(3600.0)
+	assert_eq(module.decision_count, 1)
+	assert_true(module._vigilance_elapsed < module.vigilance_interval)
 
 
 func test_vigilance_disengages_on_world_change() -> void:
@@ -573,6 +606,7 @@ func test_strict_integrity_rejects_corrupted_snapshot() -> void:
 	assert_false(SaveSystem.restore_snapshot(_corrupt(_valid_snapshot())))
 	assert_signal_emitted(SaveSystem, "save_corrupted")
 	assert_signal_not_emitted(SaveSystem, "load_complete")
+	preload("res://tests/gut_compat.gd").push_errors(self, 1)
 
 
 func test_lenient_integrity_restores_corrupted_snapshot() -> void:
@@ -615,6 +649,7 @@ func test_load_game_recovers_from_backup() -> void:
 		"Corrupt primary must fall back to the known-good backup.")
 	assert_signal_emitted(SaveSystem, "save_corrupted")
 	assert_signal_emitted(SaveSystem, "load_complete")
+	preload("res://tests/gut_compat.gd").push_errors(self, 1)
 
 
 func test_load_game_fails_when_backup_also_corrupt() -> void:
@@ -622,6 +657,7 @@ func test_load_game_fails_when_backup_also_corrupt() -> void:
 	_write_save_file("user://saves/audit_primary.dat", bad)
 	_write_save_file("user://saves/audit_primary.dat.bak", bad)
 	assert_false(SaveSystem.load_game("user://saves/audit_primary.dat"))
+	preload("res://tests/gut_compat.gd").push_errors(self, 2)
 
 
 func test_save_writes_known_good_backup() -> void:
@@ -669,6 +705,7 @@ func test_invalid_slot_names_rejected() -> void:
 	assert_false(SaveSystem.load_slot(""))
 	assert_false(SaveSystem._valid_slot_name("has space"))
 	assert_true(SaveSystem._valid_slot_name("quicksave_1-A"))
+	preload("res://tests/gut_compat.gd").push_errors(self, 4)
 
 
 # ── Barter: sign-aware atomic money flow ─────────────────────────────────
@@ -699,6 +736,7 @@ func test_accept_barter_buying_moves_money_to_vendor() -> void:
 	var vendor: _StubInventory = pair[0]
 	var customer: _StubInventory = pair[1]
 	var item := _make_item("ware", &"ware", 50)
+	assert_true(vendor.add_to_inventory("ware"))
 	var bs := BarterSystem.new()
 	add_child_autofree(bs)
 	bs.current_transaction = Transaction.new(vendor, customer)
@@ -735,6 +773,7 @@ func test_accept_barter_rejects_unaffordable_purchase() -> void:
 	var vendor: _StubInventory = pair[0]
 	var customer: _StubInventory = pair[1]
 	_make_item("ware3", &"ware", 50)
+	assert_true(vendor.add_to_inventory("ware3"))
 	var bs := BarterSystem.new()
 	add_child_autofree(bs)
 	bs.current_transaction = Transaction.new(vendor, customer)

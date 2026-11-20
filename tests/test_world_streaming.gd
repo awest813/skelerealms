@@ -139,6 +139,7 @@ func test_source_maps_cells_and_skips_interiors() -> void:
 	var broken := _worldspace()
 	broken.cells.append(_cell(&"broken", 7, 7, false, "res://no_such_cell.tscn"))
 	assert_eq(await CellChunkSource.new(broken).load_chunk(Vector2i(7, 7), null), null, "Bad scene paths must fail.")
+	preload("res://tests/gut_compat.gd").engine_errors(self, 0)
 
 
 func test_source_honors_cancel() -> void:

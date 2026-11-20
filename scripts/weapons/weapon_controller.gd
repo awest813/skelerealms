@@ -41,6 +41,7 @@ var recoil_accumulated: float = 0.0
 var _burst_remaining: int = 0
 ## Latch so semi/single fire once per pull.
 var _semi_latched: bool = false
+var _shot_context:Dictionary = {}
 
 
 func _init() -> void:
@@ -57,17 +58,44 @@ func setup(component: WeaponComponent) -> void:
 			previous.reload_started.disconnect(reload_started.emit)
 		if previous.reload_finished.is_connected(reload_finished.emit):
 			previous.reload_finished.disconnect(reload_finished.emit)
-	if weapon_component:
+		if previous.weapon_equipped.is_connected(_on_weapon_equipped): previous.weapon_equipped.disconnect(_on_weapon_equipped)
+		if previous.weapon_unequipped.is_connected(reset_transient): previous.weapon_unequipped.disconnect(reset_transient)
+		if previous.state_restored.is_connected(reset_transient): previous.state_restored.disconnect(reset_transient)
+	if previous != component: reset_transient()
+	if is_instance_valid(weapon_component):
 		if not weapon_component.reload_started.is_connected(reload_started.emit):
 			weapon_component.reload_started.connect(reload_started.emit)
 		if not weapon_component.reload_finished.is_connected(reload_finished.emit):
 			weapon_component.reload_finished.connect(reload_finished.emit)
+		if not weapon_component.weapon_equipped.is_connected(_on_weapon_equipped): weapon_component.weapon_equipped.connect(_on_weapon_equipped)
+		if not weapon_component.weapon_unequipped.is_connected(reset_transient): weapon_component.weapon_unequipped.connect(reset_transient)
+		if not weapon_component.state_restored.is_connected(reset_transient): weapon_component.state_restored.connect(reset_transient)
+
+
+func _on_weapon_equipped(_definition:WeaponDefinition) -> void:
+	reset_transient()
+
+
+## Cancel unsaved input/presentation state on relink, swap, load, death or focus loss.
+func reset_transient() -> void:
+	release_trigger()
+	set_aiming(false)
+	ads_progress = 0
+	recoil_accumulated = 0
+	_shot_context = {}
 
 
 func _process(delta: float) -> void:
-	if weapon_component == null or weapon_component.equipped == null:
+	if not is_finite(delta) or delta < 0: return
+	if not is_instance_valid(weapon_component) or not weapon_component._owner_available():
+		reset_transient()
+		return
+	if weapon_component.equipped == null:
 		return
 	var def := weapon_component.equipped
+	if not def.validate().is_empty():
+		reset_transient()
+		return
 
 	# ADS transition.
 	var target := 1.0 if aiming else 0.0
@@ -99,15 +127,14 @@ func _process(delta: float) -> void:
 
 ## Press the trigger. Single/semi fire once per pull; auto/burst fire while held.
 func pull_trigger() -> void:
-	if weapon_component == null or weapon_component.equipped == null:
+	if not is_instance_valid(weapon_component) or weapon_component.equipped == null or _semi_latched:
 		return
 	var def := weapon_component.equipped
+	_semi_latched = true
 	trigger_held = true
 	match def.fire_mode:
 		WeaponDefinition.FireMode.SINGLE, WeaponDefinition.FireMode.SEMI_AUTO:
-			if not _semi_latched:
-				_semi_latched = true
-				_release_shot()
+			_release_shot()
 		WeaponDefinition.FireMode.BURST:
 			_burst_remaining = maxi(def.burst_count, 1)
 			if weapon_component.can_fire():
@@ -136,29 +163,35 @@ func set_aiming(value: bool) -> void:
 
 ## Current spread in degrees: hip/ads blend plus accumulated recoil.
 func compute_spread() -> float:
-	if weapon_component == null or weapon_component.equipped == null:
+	if not is_instance_valid(weapon_component) or weapon_component.equipped == null:
 		return 0.0
 	var def := weapon_component.equipped
 	var base := lerpf(def.spread, def.ads_spread, ads_progress)
-	return base + recoil_accumulated
+	return base + recoil_accumulated if is_finite(base) and is_finite(recoil_accumulated) else 0.0
 
 
 func _release_shot() -> void:
-	var result := weapon_component.try_fire()
+	var component := weapon_component
+	if not is_instance_valid(component): return
+	var result := component.try_fire()
 	match result:
 		WeaponComponent.FireResult.FIRED:
-			recoil_accumulated += weapon_component.equipped.recoil
-			shot_fired.emit(weapon_component.equipped.attack_action)
+			if not is_instance_valid(component) or component.last_shot.is_empty(): return
+			_shot_context = component.last_shot.duplicate(true)
+			recoil_accumulated += float(_shot_context.recoil)
+			_shot_context["spread_degrees"] = lerpf(float(_shot_context.spread), float(_shot_context.ads_spread), ads_progress) + recoil_accumulated
+			shot_fired.emit(_shot_context.action)
 		WeaponComponent.FireResult.EMPTY:
 			dry_fire.emit()
-			if auto_reload:
-				weapon_component.start_reload()
+			if auto_reload and is_instance_valid(component):
+				component.start_reload()
 
 
 ## Apply the current spread to a direction (random cone). Returns a normalized
 ## direction. Used by [method resolve_shot].
-func apply_spread(direction: Vector3) -> Vector3:
-	var spread_rad := deg_to_rad(compute_spread())
+func apply_spread(direction: Vector3, degrees:float = -1.0) -> Vector3:
+	if not direction.is_finite() or direction.is_zero_approx(): return Vector3.ZERO
+	var spread_rad := deg_to_rad(clampf(compute_spread() if degrees < 0 else degrees, 0, 89))
 	if spread_rad <= 0.0:
 		return direction.normalized()
 	var dir := direction.normalized()
@@ -181,7 +214,11 @@ func resolve_shot(
 	direction: Vector3,
 	exclude: Array[RID] = [],
 ) -> HitPipeline.HitResult:
-	if weapon_component == null or weapon_component.equipped == null:
+	if space_state == null: return HitPipeline.HitResult.MISSED
+	if not _shot_context.is_empty():
+		return HitPipeline.resolve_hitscan(space_state, from, apply_spread(direction, _shot_context.spread_degrees),
+			_shot_context.action, _shot_context.offender, _shot_context.weapon_id, exclude, _shot_context.damage_scale)
+	if not is_instance_valid(weapon_component) or weapon_component.equipped == null:
 		return HitPipeline.HitResult.MISSED
 	var def := weapon_component.equipped
 	if def.attack_action == null:

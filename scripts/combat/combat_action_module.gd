@@ -29,12 +29,12 @@ func initialize() -> void:
 	# Wire death
 	var vitals:VitalsComponent = _npc.parent_entity.get_component("VitalsComponent") as VitalsComponent
 	if vitals:
-		vitals.dies.connect(_on_entity_died)
+		if not vitals.dies.is_connected(_on_entity_died): vitals.dies.connect(_on_entity_died)
 
 	# Wire poise break
 	var combatant:CombatantComponent = _npc.parent_entity.get_component("CombatantComponent") as CombatantComponent
 	if combatant:
-		combatant.poise_broken.connect(_on_poise_broken)
+		if not combatant.poise_broken.is_connected(_on_poise_broken): combatant.poise_broken.connect(_on_poise_broken)
 
 
 func _process(delta:float) -> void:
@@ -65,11 +65,16 @@ func _select_and_execute_action() -> void:
 
 	# Determine distance to combat target
 	var target_distance := _get_distance_to_target()
+	if not is_finite(target_distance):
+		return
 
 	# Filter affordable actions
 	var candidates:Array[CombatAction] = []
 	for action in available_actions:
-		if action.can_afford(vitals):
+		if action == null:
+			continue
+		var range_limit := melee_range if action.action_type == CombatAction.ActionType.MELEE else action.hitscan_range
+		if target_distance <= range_limit and action.can_afford(vitals):
 			candidates.append(action)
 
 	if candidates.is_empty():
@@ -124,10 +129,13 @@ func _score_action(action:CombatAction, target_distance:float) -> float:
 
 
 func _get_distance_to_target() -> float:
-	if _npc._combat_target.is_empty():
+	if _npc._combat_target.is_empty() or not SKEntityManager.instance:
 		return INF
 	var target_entity := SKEntityManager.instance.get_entity(StringName(_npc._combat_target))
-	if not target_entity:
+	if not target_entity or target_entity.world != _npc.parent_entity.world:
+		return INF
+	var vitals := target_entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
 		return INF
 	return _npc.parent_entity.position.distance_to(target_entity.position)
 

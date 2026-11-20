@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://space_playback.gd" id="1"]
+[node name="SpacePlayback" type="Node"]
+script = ExtResource("1")

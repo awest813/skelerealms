@@ -412,6 +412,10 @@ func test_equip_from_item() -> void:
 	ic.add_child(eq)
 
 	var wc := _make_weapon("w_from_item")
+	var inventory := InventoryComponent.new()
+	wc.parent_entity.add_child(inventory)
+	inventory.add_to_inventory("rifle_item")
+	wc.link_inventory(inventory)
 	assert_true(wc.equip_from_item(&"rifle_item"))
 	assert_eq(wc.equipped.id, &"rifle")
 	assert_false(wc.equip_from_item(&"no_such_item"))
@@ -839,15 +843,18 @@ func test_restore_weapon_from_equipment_slot() -> void:
 	var wc: WeaponComponent = parts[2]
 	var equipment := EquipmentComponent.new()
 	entity.add_child(equipment)
+	_make_weapon_item("spare_rifle", _def())
+	assert_true(inv.add_to_inventory("spare_rifle"))
 	assert_true(inv.add_to_inventory("equipped_rifle"))
 	assert_true(equipment.equip(&"equipped_rifle", &"hand"))
-	# Leave it only in the equipment slot so the equipment path is exercised.
-	inv.remove_from_inventory("equipped_rifle")
+	# Both rifles are owned. Prefer the equipped one over the first inventory
+	# match; removing ownership must now also remove equipment.
 
 	wc.load_data({"equipped_id": "rifle", "magazine_ammo": 1, "chambered": true, "condition": 90.0})
 	assert_true(wc.try_restore_equipped())
 	assert_eq(wc.equipped.id, &"rifle")
 	assert_eq(wc.magazine_ammo, 1)
+	assert_eq(wc.equipped_item_ref, &"equipped_rifle")
 
 
 func test_restore_weapon_without_matching_item_fails() -> void:

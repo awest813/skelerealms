@@ -319,6 +319,28 @@ Add a `LootDropComponent` to an actor with a `VitalsComponent`:
 
 ## Pitfalls
 
+- **Validate authored data.** `equip_weapon()` rejects invalid actions, nonfinite
+  handling values and negative costs/timers. `UNAVAILABLE` also rejects a dead
+  owner, unaffordable action or recursive shot. A successful shot pays its action
+  cost once. Existing `FireResult` numeric values are unchanged.
+- **Per-item state.** Magazine, chamber and condition follow an inventory item
+  through swaps, drops, trades and saves. Re-equipping the same item is
+  idempotent. `loaded` initializes only a new item's ammunition; repeated equips
+  no longer replenish or repair it. Reserve rounds stay in the owner's inventory.
+- **Callbacks.** Shot context is captured before callbacks; swapping/unequipping
+  during a callback cannot substitute the next weapon's damage. Reloads refund
+  the original inventory if callbacks change the gun or its ownership. Prefer
+  `queue_free()` when destroying scene objects from a callback.
+- **Input lifecycle.** `reset_transient()` cancels trigger, ADS and recoil state.
+  Relink/equip/unequip/load/death reset it automatically; call it on focus loss
+  and game-managed pauses. Burst pulls remain latched until release.
+
+- **Ownership.** `equip_from_item()` validates the linked inventory. Item-backed
+  weapons remember `equipped_item_ref` and unequip when the item is removed.
+  Direct `equip_weapon(definition)` remains appropriate for natural/data-only
+  weapons. After load, restore the inventory before resolving an item-backed weapon.
+- **Projectiles.** Custom controllers may use `CombatProjectile` for physical
+  arrows/bolts instead of `resolve_shot()` hitscan delivery; see [combat](combat.md).
 - **Resolve after firing.** Connect to `shot_fired`; do not resolve inside
   `WeaponComponent.try_fire()`.
 - **Exclude the shooter.** `WeaponPuppetBridge.get_exclusions()` does this for the
@@ -326,7 +348,8 @@ Add a `LootDropComponent` to an actor with a `VitalsComponent`:
 - **One owner for ammo.** When an inventory is linked, use `add_ammo()`/inventory
   methods. Assigning `reserve_ammo` only updates the fallback counter.
 - **Restore order.** Call `try_restore_equipped()` after items and inventories have
-  loaded.
+  loaded. `ItemComponent` persists `WeaponDataComponent.runtime_state` under its
+  optional `weapon_runtime` key; old snapshots without it remain readable.
 - **Muzzle orientation.** The bridge fires along the muzzle's `-Z`.
 - **Burst count.** `burst_count` must be at least 1; `validate()` reports invalid
   definitions.
@@ -339,3 +362,5 @@ Add a `LootDropComponent` to an actor with a `VitalsComponent`:
 controller fire modes, the puppet bridge, inventory ammo stacks, NPC LOS and
 suppression, death loot and the full save/restore loop. See
 [tests/README.md](../../tests/README.md) for commands and current counts.
+`tests/test_post_apoc_production.gd` adds callback/lifecycle, per-item persistence,
+malformed-data, ammo rollback, survival, drop-physics and legacy-loot regressions.

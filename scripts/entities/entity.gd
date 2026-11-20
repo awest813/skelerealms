@@ -159,7 +159,9 @@ func save() -> Dictionary:
 	}
 	for c in get_children().filter(func(x): return x is SKEntityComponent):
 		data["components"][c.name] = (c as SKEntityComponent).save()
-	return data
+	# A snapshot must not retain live component dictionaries (inventories,
+	# attributes, etc.), or later gameplay silently mutates an earlier save.
+	return data.duplicate(true)
 
 
 func load_data(data:Dictionary) -> void:
@@ -179,7 +181,7 @@ func load_data(data:Dictionary) -> void:
 
 	var components_data:Dictionary = data.get("components", {})
 	for d in components_data:
-		var comp = get_node_or_null(d)
+		var comp = get_node_or_null(NodePath(str(d)))
 		if comp:
 			(comp as SKEntityComponent).load_data(components_data[d])
 		else:

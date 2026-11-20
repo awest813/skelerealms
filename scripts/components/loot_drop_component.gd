@@ -26,6 +26,7 @@ signal loot_dropped(items: Array[SKEntity], currencies: Dictionary)
 @export var drop_inventory: bool = true
 
 var _dropped: bool = false
+var _restore_revision:int = 0
 
 
 func _init() -> void:
@@ -131,10 +132,18 @@ func save() -> Dictionary:
 
 
 func load_data(data: Dictionary) -> void:
+	_restore_revision += 1
 	_dropped = bool(data.get("dropped", false))
 	dirty = false
 	# A dead entity restored without having dropped yet (e.g. an older save)
 	# still yields its loot, deferred so the entity is fully constructed.
+	# Component restore order is unspecified. Vitals may still contain the
+	# previous save's health here; inspect death only after all components load.
+	if not _dropped:
+		_drop_after_restore.call_deferred(_restore_revision)
+
+
+func _drop_after_restore(revision:int) -> void:
 	var vitals := _get_vitals()
-	if not _dropped and vitals and vitals.is_dead:
-		drop_loot.call_deferred()
+	if revision == _restore_revision and vitals and vitals.is_dead and not _dropped:
+		drop_loot()

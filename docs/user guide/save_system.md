@@ -11,8 +11,23 @@ Every save file is a **complete snapshot**. All components of loaded entities ar
 | `schema_version` | Integer. Used to detect when migrations are needed. |
 | `game_info` | Global state: world time, continuity flags, quest state, dialogue state, etc. |
 | `entity_data` | Per-entity state, keyed by ref-ID. |
+| `removed_entities` | Schema 3: deliberately deleted entity RefIDs, separate from unloaded entities. |
 | `other_data` | Anything else, e.g. spawn-tracker state and navigation connections. |
 | `checksum` | FNV-1a 32-bit integrity hash written last. |
+
+The current schema is **3**. Built-in migrations upgrade schema 1 transforms
+through schema 2 and add an empty deletion list for schema 3. Older saves cannot
+reconstruct deletion history that was never stored. Keep a backup when upgrading
+a game; older framework versions cannot read new schema-3 saves.
+
+Cache eviction after a save releases an entity without deleting its snapshot.
+`SKEntityManager.remove_entity()` is a deliberate, persistent deletion. Loading
+an earlier slot replaces the deletion list, restores previously consumed items,
+and removes non-unique entities created after that slot. Entity snapshots are
+deep copies, so later inventory changes do not mutate an in-memory snapshot.
+
+`EffectsComponent` now persists active effect IDs and per-instance state. See
+[status effects](status_effects.md) for restore and presentation-cleanup hooks.
 
 ## Saving
 
@@ -21,11 +36,22 @@ Every save file is a **complete snapshot**. All components of loaded entities ar
 SaveSystem.save()
 
 # Named slot
-SaveSystem.save("quicksave")
+if SaveSystem.save("quicksave"):
+    print("Save committed")
 SaveSystem.save("slot_1")
 ```
 
 The file is written to `user://saves/<slot_name>.dat` (or a datetime string if no name is given).
+
+Since 1.2, `save()` returns `true` only after the new slot is committed, otherwise
+`false`. Existing callers may ignore the additive return value. Use the result
+for player-facing confirmation; checking that a slot exists cannot distinguish
+a failed new save from its older contents. Concurrent saves/world transitions
+and I/O errors reject the write while preserving the previous slot.
+
+Weapon items persist their own magazine/chamber/condition through ItemComponent's
+optional `weapon_runtime` key. Reserve ammo remains in the owner's inventory.
+Needs restore their threshold bookkeeping without replaying critical-need events.
 
 ## Loading
 

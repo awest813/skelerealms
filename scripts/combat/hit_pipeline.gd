@@ -27,8 +27,15 @@ static func resolve_hit(
 	source_weapon:StringName = &"",
 	damage_scale:float = 1.0,
 ) -> HitResult:
+	if SKEntityManager.instance == null or hitbox == null or hurtbox == null or action == null or not action.validate().is_empty():
+		return HitResult.MISSED
+	if hurtbox.owner_entity_ref == StringName(offender_name) or not is_finite(damage_scale) or damage_scale < 0.0:
+		return HitResult.MISSED
 	var target_entity := SKEntityManager.instance.get_entity(hurtbox.owner_entity_ref)
 	if not target_entity:
+		return HitResult.MISSED
+	var vitals := target_entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
 		return HitResult.MISSED
 
 	var combatant:CombatantComponent = target_entity.get_component("CombatantComponent") as CombatantComponent
@@ -109,7 +116,9 @@ static func resolve_hitscan(
 	exclude:Array[RID] = [],
 	damage_scale:float = 1.0,
 ) -> HitResult:
-	var to := from + direction * action.hitscan_range
+	if action == null or not action.validate().is_empty() or not from.is_finite() or not direction.is_finite() or not is_finite(damage_scale) or damage_scale < 0.0 or direction.is_zero_approx():
+		return HitResult.MISSED
+	var to := from + direction.normalized() * action.hitscan_range
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.exclude = exclude
 	query.collide_with_areas = true
@@ -118,7 +127,15 @@ static func resolve_hitscan(
 	if result.is_empty():
 		return HitResult.MISSED
 
-	var collider = result.get("collider")
+	return resolve_collision(result.get("collider"), action, offender_name, source_weapon, damage_scale)
+
+
+## Deliver a projectile/sweep collision through the same block, resistance,
+## poise and damage path used by melee and hitscan attacks.
+static func resolve_collision(collider:Object, action:CombatAction, offender_name:String,
+	source_weapon:StringName = &"", damage_scale:float = 1.0) -> HitResult:
+	if not is_instance_valid(collider) or action == null or not action.validate().is_empty() or not is_finite(damage_scale) or damage_scale < 0.0:
+		return HitResult.MISSED
 	if not collider:
 		return HitResult.MISSED
 

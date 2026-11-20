@@ -201,6 +201,7 @@ func test_set_stage_advances_and_rejects() -> void:
 	assert_eq(engine.set_stage(&"stage_set", 50), "", "Re-setting current must be a silent no-op.")
 	assert_eq(engine.set_stage(&"stage_set", 99), "", "Unknown stages must be rejected.")
 	assert_eq(engine.set_stage(&"missing", 10), "", "Unknown quests must be rejected.")
+	preload("res://tests/gut_compat.gd").push_errors(self, 1)
 
 
 func test_set_stage_completion_and_failure() -> void:

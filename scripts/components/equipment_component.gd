@@ -40,8 +40,12 @@ func equip(item:StringName, slot:StringName, silent:bool = false) -> bool:
 		if owner_ic and not owner_ic.has_item(item):
 			push_warning("EquipmentComponent: '%s' cannot equip '%s' — item not in its inventory." % [parent_entity.name, item])
 			return false
-	# Unequip if already in slot so we ca nput it in a new slot
-	unequip_item(item)
+	if is_item_equipped(item, slot):
+		return true
+	# Both the replaced item and the moved item's previous slot must notify
+	# consumers, otherwise stat bonuses and puppet visuals retain old gear.
+	clear_slot(slot, silent)
+	unequip_item(item, silent)
 
 	equipment_slot[slot] = item
 	dirty = true

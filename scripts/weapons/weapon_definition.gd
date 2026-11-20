@@ -124,6 +124,8 @@ func validate() -> Array[String]:
 		issues.append("missing_id")
 	if attack_action == null:
 		issues.append("missing_attack_action")
+	elif not attack_action.validate().is_empty():
+		issues.append("invalid_attack_action")
 	if uses_ammo():
 		if magazine_size < 0:
 			issues.append("negative_magazine_size")
@@ -133,4 +135,14 @@ func validate() -> Array[String]:
 		issues.append("negative_shot_interval")
 	if fire_mode == FireMode.BURST and burst_count <= 0:
 		issues.append("nonpositive_burst_count")
+	if fire_mode < FireMode.SINGLE or fire_mode > FireMode.BURST:
+		issues.append("invalid_fire_mode")
+	for field in ["reload_time", "shot_interval", "spread", "ads_spread", "recoil", "ads_time", "equip_time", "max_condition", "condition_wear_per_shot"]:
+		var value:float = get(field)
+		if not is_finite(value) or value < 0:
+			issues.append("invalid_" + field)
+	if spread >= 90 or ads_spread >= 90:
+		issues.append("spread_outside_forward_cone")
+	if not is_finite(condition_min_damage_multiplier) or condition_min_damage_multiplier < 0 or condition_min_damage_multiplier > 1:
+		issues.append("invalid_condition_multiplier")
 	return issues

@@ -1,5 +1,6 @@
 @tool
 extends Node
+const SceneLoadTask := preload("system/scene_load_task.gd")
 ## A singleton that allows any script to access various important nodes without having to deal with scene scope.
 ## It also has some important utility functions for working with entities.
 
@@ -20,6 +21,15 @@ signal inventory_opened(id:StringName)
 func _ready() -> void:
 	ProjectSettings.settings_changed.connect(_reload_config.bind())
 	_reload_config()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _process(_delta:float) -> void:
+	if not Engine.is_editor_hint(): SceneLoadTask.poll_completed()
+
+
+func _exit_tree() -> void:
+	SceneLoadTask.drain_all()
 
 
 func _reload_config() -> void:

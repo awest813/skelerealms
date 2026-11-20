@@ -158,6 +158,7 @@ func test_create_session_for_unknown_dialogue_returns_null() -> void:
 	var engine := DialogueEngine.new()
 	var session := engine.create_session(&"no_such", StubContext.new())
 	assert_null(session)
+	preload("res://tests/gut_compat.gd").push_errors(self, 1)
 
 
 # ── get_current_node ────────────────────────────────────────────────────────

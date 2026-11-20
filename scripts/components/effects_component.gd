@@ -26,3 +26,14 @@ func add_effect(what:StringName) -> void:
 
 func remove_effect(e:StringName) -> void:
 	host.remove_effect(e)
+
+
+func save() -> Dictionary:
+	dirty = false
+	return host.save() if is_instance_valid(host) else {}
+
+
+func load_data(data:Dictionary) -> void:
+	if is_instance_valid(host):
+		host.load_data(data)
+	dirty = false

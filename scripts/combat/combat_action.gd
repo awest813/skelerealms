@@ -97,6 +97,8 @@ func get_total_duration() -> float:
 
 ## Whether the entity can afford the resource cost given current vitals.
 func can_afford(vitals:VitalsComponent) -> bool:
+	if vitals == null or not validate().is_empty():
+		return false
 	if stamina_cost > 0.0 and vitals.vitals.get("moxie", 0.0) < stamina_cost:
 		return false
 	if mana_cost > 0.0 and vitals.vitals.get("will", 0.0) < mana_cost:
@@ -106,7 +108,25 @@ func can_afford(vitals:VitalsComponent) -> bool:
 
 ## Deduct the resource cost from vitals.
 func pay_cost(vitals:VitalsComponent) -> void:
+	if vitals == null or not validate().is_empty():
+		return
 	if stamina_cost > 0.0:
 		vitals.change_moxie(-stamina_cost)
 	if mana_cost > 0.0:
 		vitals.change_will(-mana_cost)
+
+
+## Authoring/runtime validation. Invalid costs or timings must never grant
+## resources, poison timers with NaN, or create indefinitely active attacks.
+func validate() -> Array[String]:
+	var issues:Array[String] = []
+	for field in ["startup_duration", "active_duration", "recovery_duration", "stamina_cost", "mana_cost", "poise_damage", "crit_multiplier"]:
+		var value:float = get(field)
+		if not is_finite(value) or value < 0.0: issues.append("invalid_" + field)
+	if not is_finite(hitscan_range) or hitscan_range <= 0.0: issues.append("invalid_hitscan_range")
+	if not is_finite(crit_chance) or crit_chance < 0.0 or crit_chance > 1.0: issues.append("invalid_crit_chance")
+	for amount:float in base_damage.values():
+		if not is_finite(amount):
+			issues.append("nonfinite_damage")
+			break
+	return issues

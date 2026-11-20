@@ -5,7 +5,7 @@ This is the combined roadmap and framework-status document for Skelerealms.
 
 ## Current snapshot
 
-- **Plugin version:** `1.0`
+- **Plugin version:** `1.6.0`
 - **Development status:** active
 - **Stability:** API and save-schema tiers are defined in
   [`docs/architecture/api_stability.md`](docs/architecture/api_stability.md);
@@ -13,10 +13,16 @@ This is the combined roadmap and framework-status document for Skelerealms.
 - **Post-1.0 work:** Phase 12 complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and
   full-framework mechanic hardening.
-- **Verification:** 588 framework tests / 2,080 assertions passing, exit code 0,
-  zero leaked instances and zero retained resources (2026-11-15). The example
-  smoke test reports 0 failures; the flight suite reports 355/355 checks.
-- **Current focus:** game-integration hardening and additive framework work.
+- **Production baseline:** Windows, Godot 4.6.3, GUT 9.6.1. The release gate
+  runs import, repeated full suites, diagnostic checks and the original smoke
+  test; see [production readiness](docs/architecture/production_readiness.md).
+- **Verification:** 806 framework tests / 5,290 assertions, including the
+  fantasy/post-apocalyptic/modern/zombie/sci-fi/spaceflight slices, navigation seams, timed effects and
+  commerce integrity.
+  Historical flight verification remains 355/355 checks on 4.4.1.
+- **Current focus:** production fantasy/post-apocalyptic/modern/zombie/sci-fi/spaceflight integration,
+  item-backed loadouts, civilian escort, survival persistence and versioned
+  release verification.
 
 ## Framework status
 

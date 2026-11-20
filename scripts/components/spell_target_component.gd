@@ -23,8 +23,10 @@ func _entity_ready() -> void:
 
 
 func add_effect(effect:StringName) -> void:
-	status_effect.add_effect(effect)
+	if is_instance_valid(status_effect):
+		status_effect.add_effect(effect)
 
 
 func remove_effect(eff:StringName) -> void:
-	status_effect.remove_effect(eff)
+	if is_instance_valid(status_effect):
+		status_effect.remove_effect(eff)

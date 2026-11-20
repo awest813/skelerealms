@@ -2,15 +2,25 @@
 
 ![Skelerealms logo](skelerealms_logo.png)
 
-**A genre-agnostic open-world RPG framework for Godot 4.4+.**
+**A genre-agnostic open-world RPG framework for Godot.**
+
+Production validation targets **Windows, Godot 4.6.3 and GUT 9.6.1**. See the
+[production readiness contract](docs/architecture/production_readiness.md) for
+the supported scope, verification gates and release artifacts.
 
 Skelerealms supplies the framework layer behind persistent, simulated RPGs:
 entities that survive scene changes, NPCs that live on schedules, cross-scene
 navigation, chunk-based world streaming, quests and dialogue, combat and weapons,
 inventory and progression, and a save system with a versioned contract.
 
-It is **not** a game. Skelerealms ships no story, content, balance, art, audio or
-gameplay loop. Those belong in your game repository. The framework is also
+The playable [Ashen Ward fantasy](example/FANTASY_README.md),
+[Dead Signal post-apocalyptic FPS](example/POST_APOC_README.md),
+[Clear Line modern tactical](example/MODERN_README.md),
+[Last Light zombie survival](example/ZOMBIE_README.md) and
+[Starward Relay sci-fi](example/SCIFI_README.md) and
+[Starlane Frontier spaceflight](example/SPACE_README.md) examples exercise
+the integration contracts. A finished game's story, balance, art, audio and
+content belong in its own repository. The framework is
 deliberately genre-agnostic: post-apocalyptic, sci-fi, fantasy, modern and
 RPG-heavy shooters consume the same components and differ by **data**.
 
@@ -110,7 +120,7 @@ streaming is generic and game-agnostic rather than a terrain system.
 
 ### Try the bundled example
 
-Requires Godot 4.4+ and GUT 9.4.0. From the repository root:
+Requires Godot 4.6.3 and GUT 9.6.1 for the production baseline. From the repository root:
 
 ```powershell
 ./tools/prepare_example.ps1 -GutPath "<path-to-GUT>/addons/gut"
@@ -121,6 +131,9 @@ godot --path .local/example
 The prepared host lives in `.local/example` and links the addon without symlinks.
 Controls include `WASD` to move, `E` to interact, `F5` to quick-save and `F9` to
 quick-load.
+
+For a playable sword/bow/magic encounter, run `res://fantasy.tscn` in the prepared
+host. See [The Ashen Ward controls and verification](example/FANTASY_README.md).
 
 ### Start a separate project
 
@@ -149,12 +162,13 @@ ROADMAP.md        Canonical autoloads, project settings, status and roadmap
 The framework suite runs headless against the prepared host:
 
 ```powershell
-godot --headless --verbose --path .local/example `
-  -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+./tools/verify_framework.ps1 -Repeats 3
 ```
 
-Current verification (2026-11-15): **588 tests / 2,080 assertions across 32 test
-scripts**, exit code 0, zero leaked instances and zero retained resources.
+Current verification (2026-11-20): **806 tests / 5,290 assertions across 48 test
+scripts**, exit code 0, no leaked-instance or retained-resource warnings. See the
+[production readiness contract](docs/architecture/production_readiness.md) for
+scope, genre profiles and release gates.
 
 Operational notes:
 
@@ -179,6 +193,7 @@ See [`tests/README.md`](tests/README.md) for the full test inventory.
 
 ### Systems
 
+- [Fantasy RPG integration](docs/user%20guide/fantasy_games.md)
 - [Combat](docs/user%20guide/combat.md) and
   [Weapons](docs/user%20guide/weapons.md)
 - [NPCs](docs/user%20guide/npcs.md),
@@ -208,9 +223,10 @@ The full documentation index lives in [`docs/intro.md`](docs/intro.md).
 
 ## Compatibility and status
 
-- **Godot:** 4.4+ (verified on 4.4.1); compatible with Godot Physics and Jolt.
-- **Test runner:** GUT 9.4.0.
-- **Plugin version:** `1.0`.
+- **Production engine:** Godot 4.6.3 on Windows. Earlier 4.4.1 verification is
+  historical; it is not the release gate for this version.
+- **Test runner:** GUT 9.6.1 (9.4.0 remains supported for older test hosts).
+- **Plugin version:** `1.6.0`.
 - **Save schema:** versioned with migration hooks and integrity checks.
 - **Current milestone:** post-1.0 Phase 12 (stability audit and genre-agnostic
   weapon framework) complete; active work is additive framework hardening.

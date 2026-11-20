@@ -38,7 +38,8 @@ If a method or class is not listed below, treat it as **Internal**.
   - Fields: `world`, `world_time`, `continuity_flags`, `paused`, `is_game_started`
 
 - `SaveSystem`
-  - `save(slot_name: String = "")`
+  - `save(slot_name: String = "") -> bool` (1.2 adds the commit-success result;
+    existing callers may continue ignoring it).
   - `load_most_recent()`, `load_game(path: String)`, `load_slot(slot_name: String) -> bool`
   - `list_saves() -> Array[String]`
   - `register_migration(from_version: int, migration: Callable)`
@@ -96,7 +97,7 @@ If a method or class is not listed below, treat it as **Internal**.
 ### Save schema
 
 - Top-level keys: `schema_version`, `game_info`, `entity_data`,
-  `other_data`, `checksum`
+  `other_data`, `checksum`; schema 3 adds `removed_entities` (array of RefID strings).
 - Per-entity format: `{ "entity_data": {...}, "components": {...} }`
 - `SAVE_SCHEMA_VERSION` and the migration callback contract
 
@@ -116,18 +117,41 @@ Renaming or removing one requires a migration (see
 
 ## Beta
 
+- Optional space APIs (1.6): `ShipModuleDefinition` fields and `validate()`;
+  `StarshipLoadout` catalog/fitted state, `valid_configuration`, `apply`, `derive`;
+  `StarshipComponent` pools, `step`, `refit`, `reconcile_ownership`, firing/energy
+  methods, damage signals and save/load; `StarshipMissile` target reference and
+  turn rate. Example routes, fitting transactions, AI and contract UI are Internal.
+
 APIs that work but may still change before being promoted to Stable. Use them, but
 pin the plugin version you developed against.
+
+- **Fantasy runtime (1.1.0)**
+  - `StatusEffect` lifecycle plus `persistent`, `save_state`, `load_state`,
+    `on_restore_effect`, `on_discard_effect`; `TimedStatusEffect` duration,
+    remaining time and `on_effect_tick`.
+  - `EffectsComponent` / `StatusEffectHost` save/load contracts.
+  - `CombatAction.validate`, `CombatStateMachine.initialize`, `execute_action`,
+    `can_act`, `die`, `synchronize_after_load`, stagger and combo entry points.
+  - `CombatProjectile` configuration, `launch`, `impacted`, `expired`; projectiles
+    remain transient game-owned nodes.
+  - `HitPipeline.resolve_collision` (the older hit/hitscan methods remain Stable).
+  - `CellStreamer.start` (returns success), explicit/automatic origin updates,
+    `get_diagnostics`, `retry_failed_cells`, `stop`, `stop_and_wait`.
 
 - **Weapon framework (post-1.0)**
   - `WeaponDefinition` exported data fields (`id`, `weapon_class`,
     `attack_action`, ammo, fire mode, handling, condition, presentation ids, meta).
   - `WeaponComponent` public state and methods: `equipped`, `magazine_ammo`,
+    `equipped_item_ref` (empty for data-only/natural weapons),
     `chambered`, `reserve_ammo`, `condition`, `equip_weapon`, `equip_from_item`,
     `unequip`, `try_fire`, `can_fire`, `start_reload`, `get_reserve_ammo`,
     `add_ammo`, `repair`, `save`, `load_data`, `try_restore_equipped`.
   - `WeaponController` — `setup`, trigger/aim methods, `compute_spread`,
-    `resolve_shot`, and its signals.
+    `resolve_shot`, `reset_transient`, and its signals.
+  - `WeaponDataComponent.runtime_state`, persisted by the owning ItemComponent;
+    per-item magazine/chamber/condition and definition ID, without owner reserve.
+  - `WeaponComponent.FireResult.UNAVAILABLE` and `state_restored` (1.2 additions).
   - `WeaponPuppetBridge` — `setup`, muzzle/exclusion helpers, `resolve_shot`, and
     presentation signals.
   - `WeaponCombatModule` — decision exports, `add_suppression`,

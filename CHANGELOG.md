@@ -1,8 +1,159 @@
 # Changelog
 
-## Unreleased (post-1.0)
+## 1.6.0 — 2026-11-20
+
+- Added optional ship module definitions, four-slot power/mass fitting, persistent
+  hull/shield/energy/fuel/missile state and swept guided projectiles using the
+  existing damage/hitscan framework.
+- Added Starlane Frontier: six-axis arcade flight, impact damage, pirate combat,
+  three streamed sectors, interrupted fuel-cost jumps and a salvage/relay/return
+  contract that preserves sandbox flight after completion.
+- Added dockside purchases, owned refits, four paint options and paid repair,
+  refuel and rearm services. Fitting preserves damage and resource pools.
+- Added 23 regressions / 149 assertions, source/export input playback, a real-time
+  space endurance gate and cumulative `-RequireSpaceSoak` release packaging.
+  Space scenery batches stars and retains five actors with at most two pirate
+  puppets. Flight Lab remains a separate prototype with its own save format.
+
+
+## 1.5.0 — 2026-11-20
+
+### Sci-fi / space-opera shipboard integration
+
+- Add Starward Relay, an independent command/engineering encounter with owned
+  pulse and ion weapons, finite cell reserves, heat and automatic-fire overheat
+  cancellation, delayed cooling, finite coolant and canonical restored locks.
+- Add saved per-actor shields, ion shield stripping, health overflow, delayed
+  regeneration and dead/invincible guards. Add suit oxygen, a breached compartment,
+  asphyxiation, canisters and reactor-controlled air recovery.
+- Add ship stores, reactor repair, a powered navigation chart and jump-console
+  completion, compact ship navigation and disposable sentry puppets.
+- Add 24 scene tests / 131 assertions and actual input playback from source and
+  pack. Add a runtime-fingerprinted sci-fi soak and require all four 30-minute
+  genre gates for sci-fi production packaging. Gameplay policy stays in examples.
+
+## 1.4.2 — 2026-11-19
+
+### Measured zombie performance improvements
+
+- Compress the existing clearance mask into shared-cut navigation polygons:
+  up to 66 polygons / 132 vertices per sector instead of 1,878 / 3,249.
+  Preserve every original walkable tile and the existing navigation lifecycle.
+- Cache immutable meshes for two geometry layouts. Reuse per-puppet sight-query
+  objects, skip out-of-range sight rays and avoid retargeting unchanged paths.
+- Add a repeatable native benchmark and geometry/query-lifetime regressions.
+  Initial three-run measurements reduce warm cell-construction CPU about 73%
+  and six-infected AI CPU about 33–35%; synchronized travel time remains flat.
+  See the performance guide for measurement boundaries and reproduction steps.
+
+## 1.4.1 — 2026-11-19
+
+### Zombie navigation and restore hardening
+
+- Generate streamed navigation polygons from the same obstacle footprints used
+  for world collision, with clearance for infected bodies. Navigation agents
+  now route around cover toward visible or last-heard targets.
+- Wait for the navigation server to mount the destination and retire the old
+  sector before resuming gameplay; restored agents rebuild their routes.
+- Preserve bite cooldowns across disk restores and sector changes instead of
+  granting a fresh attack delay every time puppets are recreated.
+- Add actual barrier traversal, navigation unload/restore and bite-timer
+  regressions. The full gate now covers 756 tests / 4,996 assertions.
+- Isolate the post-apocalyptic exact-value restore assertion from live minute
+  ticks; the endurance test continues exercising real-time needs decay.
+
+## 1.4.0 — 2026-11-18
+
+### Zombie survival integration
+
+- Add Last Light, a separate two-sector zombie survival graybox with finite
+  ammunition, silent stamina-funded melee, caches and medical-sample recovery.
+- Add world-collision infected pursuit with sight and expiring sound memory,
+  gunshot/noisemaker attraction, close-range HitPipeline bites, progressive
+  infection, finite antidotes and healing. Cover and invincibility block bites.
+- Add a ten-second proximity-gated evacuation and one final reinforcement wave
+  that reuses six stable slots once. Persist hearing, infection, supplies,
+  objectives, wave/death state and evacuation through fresh-scene saves.
+- Add 21 zombie integration tests, real input playback from source and pack,
+  and a fingerprinted 30-minute horde/evacuation/save/rewind soak.
+  Zombie production packaging requires all three current genre endurance gates.
+- Keep zombie gameplay policy in the example layer; the reusable framework
+  runtime retains the same genre-independent APIs.
+
+## 1.3.0 — 2026-11-18
+
+### Modern tactical integration
+
+- Add Clear Line, an independent modern urban scenario with two owned firearm
+  items, separate calibers, automatic/burst carbine modes and a semi-auto sidearm.
+- Add example-local finite ballistic armor, armor plates and bandages, aid
+  stations, intel recovery, a collision-based civilian escort and extraction
+  that requires the living civilian to reach its beacon. Civilian death fails
+  the mission and can be rewound through a prior save.
+- Persist both gun states, condition, armor, supplies, fire mode and mission
+  state across fresh-scene saves. Keep all eight actor/item IDs stable through
+  streamed scenery/puppet changes.
+- Add modern integration and actual input playback checks to framework and
+  exported-pack verification, plus a fingerprinted 30-minute modern soak.
+  Modern production packaging requires that gate and the existing genre gates.
+- Allow the shared example pause menu to display an encounter-specific title;
+  the existing Dead Signal default remains unchanged. No modern-specific
+  dependency is added to the reusable framework runtime.
+
+## 1.2.0 — 2026-11-17
+
+### Post-apocalyptic production hardening
+
+- Validate firearm data and action costs before use. Dead/unavailable owners
+  cannot fire/reload; released shots retain damage/condition/source context across
+  callbacks, recursive shots are rejected, and interrupted reloads refund ammo.
+- Preserve per-item magazines, chambers and condition across swaps, transfers
+  and saves. Deprecated accidental ammunition/repair replenishment by repeated
+  item equip is removed. `UNAVAILABLE` appends to FireResult without renumbering.
+- Reset controller trigger/aim/recoil state on restore/relink/death/equipment
+  changes; latch burst pulls until release. NPC decisions reject cross-world/dead
+  targets and query/exclude external puppets in their actual physics world.
+- Roll back refused/partial ammo transfers. Item drops respect owner-world walls,
+  unloads and new ownership; legacy corpse loot defers death checks until all
+  components restore and cannot leak into a later living snapshot.
+- Isolate need snapshots, restore threshold bookkeeping silently and tolerate
+  callback mutation/nonfinite rates. Dead Signal now demonstrates food, water,
+  starvation/dehydration, pause/focus handling and save/load menu feedback.
+- `SaveSystem.save()` adds a boolean commit result; I/O failure preserves the
+  previous slot. Existing callers can ignore the result.
+- Add fresh-host verification, a fingerprinted 30-minute post-apocalyptic soak
+  runner and production packaging that requires its passing report. Runtime
+  platform remains Windows / Godot 4.6.3; see the production profile for limits.
+- Make editor autoload registration idempotent, preserve authored settings through
+  plugin disable/re-enable, and synchronize the installed-version marker. Add
+  native lifecycle checks and cold-export/packed-content/input verification.
+
+## 1.1.0 — 2026-11-17
+
+### Production fantasy-RPG hardening
+
+- Save schema 3: durable deletion history, cache-eviction separation, earlier-slot
+  recovery of consumed items, stale runtime-loot removal and isolated snapshots.
+- Persistent status effects with explicit restore/discard hooks and reusable
+  timed effects; safe spell targeting and frame callback dispatch.
+- Swept-collision projectiles, combat lifecycle reconciliation and action-data
+  validation, item-backed weapon ownership and standing-clearance safeguards.
+- Canonical-path shared scene jobs with tracked worker-pool loading, main-thread
+  mounting, cancellation draining, origin following and streaming diagnostics.
+- Inventory/equipment/trade rollback and reentrancy fixes, plus malformed-recipe
+  rejection and equipped-weapon consistency.
+- Playable Ashen Ward fantasy example, navigation seam integration tests,
+  1,000-transition and 500-actor checks, real-time soak tooling, strict verification,
+  Windows CI configuration and source-fingerprinted addon packaging.
+- Production validation profile: Windows, Godot 4.6.3 and GUT 9.6.1. See
+  [the readiness contract](docs/architecture/production_readiness.md).
 
 ### Added
+
+- Dead Signal: independent post-apocalyptic FPS example with a semi-auto carbine,
+  crowbar, ranged raiders and cover, scavenging, radiation treatment, two streamed
+  sectors, power-cell extraction objective and persistent saves. Includes real
+  input playback, fresh-scene restore and 100-transition integration regressions.
 
 - Genre-agnostic weapon framework: `WeaponDefinition`, `WeaponComponent`,
   `WeaponController`, `WeaponPuppetBridge`, `WeaponCombatModule` and
