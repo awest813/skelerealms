@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Inventory
+
+- Fixed: chests and inventories that rolled a loot table hit a script error
+  when assigning the rolled currencies, which aborted every restock and
+  generation. Rolled money now adds to the existing balance
+  (`merge_currencies`).
+- Fixed: JSON saves with currencies failed to load into the typed balance.
+- Fixed: crafting could consume equipped gear and quest items. It now spends
+  stacked units first, then unequipped copies, then equipped ones, and never
+  quest items. Crafting skill checks count perk skill bonuses.
+- Fixed: a respawning chest destroyed quest items stored in it, and left its
+  ammo behind; restocks now keep quest items and clear stacks and ammo.
+- Carry weight:
+  - `ItemComponent.weight`.
+  - `InventoryComponent.max_weight` (raised by the `carry_weight` perk stat),
+    plus `ammo_weight` and `stack_weight`.
+  - `get_total_weight`, `is_overencumbered` and the `encumbrance_changed`
+    signal.
+  - Optional `refuse_when_full`.
+  - Overencumbered players move at half speed and cannot sprint or jump
+    (`FPSPlayerPuppet.encumbered_speed_multiplier`).
+- Quantity stacks (`add_stack`, `remove_stack`, `count_stack`,
+  `transfer_stack_to`) for materials and consumables. Stacks are saved,
+  counted by `count_item_by_data` and used by crafting.
+- Quest items can no longer be dropped, transferred or sold unless a script
+  forces it. Death loot still drops them.
+- `move_to_inventory` returns whether the item arrived. A refused world pickup
+  stays where it lies instead of being dropped in front of the player.
+  Inventory-to-inventory moves go through `transfer_item_to`, so equipment and
+  rollback rules apply.
+- New queries:
+  - `InventoryComponent`: `get_items_sorted`, `get_items_in_category`
+    (`ItemComponent.category`), `get_spendable_items_of_form`.
+  - `EquipmentComponent`: `is_equipped`, `get_slot_of`, `get_item_in_slot`,
+    `get_equipped_items`.
+- `remove_from_inventory` returns whether the item was there.
+- New guide: docs/user guide/inventory.md.
+
 ### Stamina, ammo and camera
 
 - Stamina:

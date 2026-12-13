@@ -75,6 +75,34 @@ func unequip_item(item:StringName, silent:bool = false) -> void:
 			return
 
 
+## Whether [param item] is equipped in any slot.
+func is_equipped(item:StringName) -> bool:
+	return get_slot_of(item) != &""
+
+
+## The slot holding [param item], or &"".
+func get_slot_of(item:StringName) -> StringName:
+	for s in equipment_slot:
+		if equipment_slot[s] != null and StringName(str(equipment_slot[s])) == item:
+			return s
+	return &""
+
+
+## The item in [param slot], or &"".
+func get_item_in_slot(slot:StringName) -> StringName:
+	var v:Variant = equipment_slot.get(slot, null)
+	return StringName(str(v)) if v != null else &""
+
+
+## Every equipped item, by slot.
+func get_equipped_items() -> Dictionary[StringName, StringName]:
+	var out:Dictionary[StringName, StringName] = {}
+	for s in equipment_slot:
+		if equipment_slot[s] != null and str(equipment_slot[s]) != "":
+			out[s] = StringName(str(equipment_slot[s]))
+	return out
+
+
 func is_item_equipped(item:StringName, slot:StringName) -> bool:
 	if not equipment_slot.has(slot):
 		return false

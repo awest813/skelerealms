@@ -40,6 +40,11 @@ const NONE:StringName = &""
 ## Approximate radius of the item mesh, used to offset the drop position
 ## away from walls so the item doesn't clip into geometry.
 @export var item_radius:float = 0.0
+## Carry weight of this item (see [member InventoryComponent.max_weight]).
+@export var weight:float = 0.0
+## Free-form UI grouping (&"weapon", &"apparel", &"aid", &"misc", ...). See
+## [method InventoryComponent.get_items_in_category].
+@export var category:StringName = &""
 var stolen:bool ## If this has been stolen or not.
 var durability:float ## This item's durability, if your game has condition/durability mechanics like Fallout or Morrowind.
 var psc:PuppetSpawnerComponent
@@ -49,6 +54,8 @@ var _containment_revision:int = 0
 
 ## Shorthand to get an item component for an entity by ID.
 static func get_item_component(id:StringName) -> ItemComponent:
+	if SKEntityManager.instance == null or id == &"":
+		return null
 	var eop = SKEntityManager.instance.get_entity(id)
 	if not eop:
 		return null
@@ -146,48 +153,58 @@ func _process(delta:float) -> void:
 
 
 ## Move this to another inventory. Adds and removes the item from the inventories.
-## Validates the destination before committing; an invalid destination drops
-## the item into the world rather than losing it.
-func move_to_inventory(refID:StringName) -> void:
+## Validates the destination before committing. A refused move leaves the
+## item where it was (in its inventory or on the ground); an item in an
+## inventory with an invalid destination is dropped rather than lost.
+## Returns whether the item ended up in [param refID].
+func move_to_inventory(refID:StringName) -> bool:
 	var mgr := SKEntityManager.instance
 	if not mgr:
 		push_error("ItemComponent: SKEntityManager not available; cannot move item '%s'." % parent_entity.name)
-		return
+		return false
 
 	# drop if moved to inventory is empty
 	if refID == &"":
 		drop()
-		return
+		return false
+	if in_inventory and contained_inventory == refID:
+		return true
 
 	# Validate the destination before removing from the source.
 	var target := mgr.get_entity(refID)
 	var target_ic := target.get_component("InventoryComponent") as InventoryComponent if target else null
 	if not target_ic:
-		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
-		drop()
-		return
+		push_warning("ItemComponent: '%s' has no InventoryComponent; cannot move item '%s'." % [refID, parent_entity.name])
+		return false
+	# A full destination refuses up front: the item stays put.
+	if not target_ic.can_carry_weight(weight):
+		return false
 
-	# remove from inventory if we are in one
+	# Move between inventories through the source so quest-item rules,
+	# equipment and rollback apply.
 	if in_inventory:
 		var source := mgr.get_entity(contained_inventory)
 		var source_ic := source.get_component("InventoryComponent") as InventoryComponent if source else null
-		if source_ic:
-			source_ic.remove_from_inventory(parent_entity.name)
+		if source_ic and source_ic.has_item(parent_entity.name):
+			return source_ic.transfer_item_to(target_ic, parent_entity.name)
+		contained_inventory = NONE
 
 	if not target_ic.add_to_inventory(parent_entity.name):
-		push_warning("ItemComponent: inventory '%s' refused item '%s'; dropping instead." % [refID, parent_entity.name])
-		drop()
-		return
+		push_warning("ItemComponent: inventory '%s' refused item '%s'." % [refID, parent_entity.name])
+		return false
 
 	contained_inventory = refID
 
 	if psc:
 		psc.despawn()
+	return true
 
 
-## Drop this on the ground.
-func drop() -> void:
+## Drop this on the ground. Quest items stay in their inventory unless
+## [param force] (death loot forces).
+func drop(force:bool = false) -> void:
 	if not is_instance_valid(parent_entity) or not is_instance_valid(SKEntityManager.instance): return
+	if quest_item and in_inventory and not force: return
 	var e:SKEntity = SKEntityManager.instance.get_entity(contained_inventory) if contained_inventory != NONE else null
 	# Use the entity's forward direction (-Z in Godot) for drop direction
 	var drop_forward := -Basis(e.rotation).z.normalized() if e else -Basis(parent_entity.rotation).z.normalized()

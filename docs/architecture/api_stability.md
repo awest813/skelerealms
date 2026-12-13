@@ -174,6 +174,18 @@ pin the plugin version you developed against.
     `has_ammo`, `transfer_ammo_to`, `ammo_changed`.
   - `LootDropComponent` — `loot_dropped`, `drop_loot`, `was_dropped`, and its saved
     dropped flag.
+- **Inventory**
+  - `InventoryComponent` stacks (`add_stack`, `remove_stack`, `count_stack`,
+    `transfer_stack_to`, `stack_changed`), weight (`max_weight`,
+    `refuse_when_full`, `ammo_weight`, `stack_weight`, `get_total_weight`,
+    `get_max_weight`, `is_overencumbered`, `can_carry_weight`,
+    `encumbrance_changed`), `merge_currencies`, `is_quest_item`,
+    `get_items_sorted`, `get_items_in_category`,
+    `get_spendable_items_of_form`; `transfer_item_to(..., force)`;
+    `remove_from_inventory` returns bool.
+  - `ItemComponent.weight`, `category`, `move_to_inventory` returns bool,
+    `drop(force)`; `EquipmentComponent.is_equipped`, `get_slot_of`,
+    `get_item_in_slot`, `get_equipped_items`.
 - **Stamina, ammo and camera**
   - `VitalsComponent` `moxie_regen_delay`, `will_regen_delay`,
     `exhaustion_recovery`, `is_winded`, `spend_moxie`, `tick_regen`.

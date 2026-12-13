@@ -80,7 +80,7 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 
 	# Consume ingredients, remembering what was taken so we can roll back.
 	var consumed := _consume_ingredients(recipe, inventory)
-	if not _consumed_all(recipe, consumed):
+	if not _consumed_all(recipe, consumed, inventory):
 		_rollback_consumed(consumed, inventory)
 		craft_failed.emit(recipe, &"missing_ingredients", crafter)
 		_on_craft_fail(recipe, crafter)
@@ -113,7 +113,7 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 	# Consumed ingredients are gone, not merely detached. Leaving them in the
 	# manager would let them re-enter the scene and persist as orphan entities.
 	if SKEntityManager.instance:
-		for ref_id in consumed:
+		for ref_id in consumed.refs:
 			SKEntityManager.instance.remove_entity(StringName(ref_id))
 
 	craft_succeeded.emit(recipe, crafter)
@@ -154,33 +154,34 @@ func _on_craft_fail(_recipe: SKRecipe, _crafter: SKEntity) -> void:
 	pass
 
 
-## Remove the recipe's ingredients from [param inventory].
-## Returns the RefIDs actually removed, for rollback.
-func _consume_ingredients(recipe: SKRecipe, inventory: InventoryComponent) -> Array[String]:
+## Remove the recipe's ingredients from [param inventory]: quantity stacks
+## first, then item entities (never quest items, unequipped before
+## equipped). Returns {refs: Array[String], stacks: {form_id: count}} for
+## rollback.
+func _consume_ingredients(recipe: SKRecipe, inventory: InventoryComponent) -> Dictionary:
 	var removed: Array[String] = []
+	var from_stacks: Dictionary = {}
 	for form_id: StringName in recipe.ingredients:
 		var needed: int = recipe.ingredients[form_id]
-		var consumed := 0
-		var to_remove: Array[String] = []
-		for ref_id: String in inventory.inventory:
-			if consumed >= needed:
-				break
-			var entity := SKEntityManager.instance.get_entity(StringName(ref_id)) if SKEntityManager.instance else null
-			if entity and entity.form_id == form_id:
-				to_remove.append(ref_id)
-				consumed += 1
-		for ref_id in to_remove:
-			inventory.remove_from_inventory(ref_id)
-			removed.append(ref_id)
-	return removed
+		var taken := inventory.remove_stack(form_id, needed)
+		if taken > 0:
+			from_stacks[form_id] = taken
+		needed -= taken
+		if needed <= 0:
+			continue
+		var refs := inventory.get_spendable_items_of_form(form_id)
+		for i in mini(needed, refs.size()):
+			if inventory.remove_from_inventory(refs[i]):
+				removed.append(str(refs[i]))
+	return {"refs": removed, "stacks": from_stacks}
 
 
 ## Whether every ingredient quantity was actually consumed.
-func _consumed_all(recipe: SKRecipe, consumed: Array[String]) -> bool:
+func _consumed_all(recipe: SKRecipe, consumed: Dictionary, _inventory: InventoryComponent = null) -> bool:
 	for form_id: StringName in recipe.ingredients:
 		var needed: int = recipe.ingredients[form_id]
-		var found := 0
-		for ref_id in consumed:
+		var found: int = int(consumed.stacks.get(form_id, 0))
+		for ref_id in consumed.refs:
 			var entity := SKEntityManager.instance.get_entity(StringName(ref_id)) if SKEntityManager.instance else null
 			if entity and entity.form_id == form_id:
 				found += 1
@@ -192,6 +193,9 @@ func _consumed_all(recipe: SKRecipe, consumed: Array[String]) -> bool:
 ## Return consumed ingredients to the inventory after a failed craft.
 ## Ingredient entities still exist (only their inventory slot was removed),
 ## so re-adding the same RefIDs fully restores the prior state.
-func _rollback_consumed(consumed: Array[String], inventory: InventoryComponent) -> void:
-	for ref_id in consumed:
+func _rollback_consumed(consumed: Dictionary, inventory: InventoryComponent) -> void:
+	for form_id in consumed.stacks:
+		inventory.stacks[form_id] = inventory.count_stack(form_id) + int(consumed.stacks[form_id])
+		inventory.stack_changed.emit(form_id, inventory.stacks[form_id])
+	for ref_id in consumed.refs:
 		inventory.add_to_inventory(ref_id)

@@ -74,7 +74,8 @@ func meets_skill_requirement(component: SKEntityComponent) -> bool:
 		return false
 	var level := 0
 	if component is SkillsComponent:
-		level = int((component as SkillsComponent).skills.get(required_skill, 0))
+		# Perk skill bonuses count toward crafting checks.
+		level = (component as SkillsComponent).get_effective_skill(required_skill)
 	elif component is AttributesComponent:
 		level = int((component as AttributesComponent).attributes.get(required_skill, 0))
 	else:
@@ -92,12 +93,6 @@ func describe_missing(inventory: InventoryComponent) -> String:
 	return ", ".join(missing)
 
 
+## Stacked units plus spendable item entities (quest items never count).
 func _has_enough(inventory: InventoryComponent, form_id: StringName, count: int) -> bool:
-	var found := 0
-	for ref_id: String in inventory.inventory:
-		var entity := SKEntityManager.instance.get_entity(StringName(ref_id)) if SKEntityManager.instance else null
-		if entity and entity.form_id == form_id:
-			found += 1
-			if found >= count:
-				return true
-	return found >= count
+	return inventory.count_stack(form_id) + inventory.get_spendable_items_of_form(form_id).size() >= count

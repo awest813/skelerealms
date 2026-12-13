@@ -40,10 +40,17 @@ func _check_should_restore() -> void:
 
 func clear() -> void:
 	var ic:InventoryComponent = parent_entity.get_component("InventoryComponent")
-	for i:StringName in ic.inventory:
-		SKEntityManager.instance.remove_entity(i)
-	ic.inventory.clear() # Doing this instead of the remove item function since looping and removing stuff is bad and I don't need the signal
+	# Quest items survive a restock; everything else is destroyed.
+	for i in ic.inventory.duplicate():
+		if ic.is_quest_item(i):
+			continue
+		ic.remove_from_inventory(i)
+		SKEntityManager.instance.remove_entity(StringName(i))
 	ic.currencies.clear()
+	ic.stacks.clear()
+	ic.ammo.clear()
+	ic.dirty = true
+	ic.inventory_changed.emit()
 
 
 func reroll() -> void:
@@ -58,7 +65,7 @@ func reroll() -> void:
 			ic.add_to_inventory(e.name)
 	for id:StringName in res.entities:
 		ic.add_to_inventory(id)
-	ic.currencies = res.currencies
+	ic.merge_currencies(res.currencies)
 
 
 func on_generate() -> void:

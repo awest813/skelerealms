@@ -99,6 +99,9 @@ signal update_position(pos: Vector3)
 @export var sprint_moxie_drain: float = 5.0
 ## Moxie spent per jump. A winded or short player cannot jump. 0 = free.
 @export var jump_moxie_cost: float = 0.0
+## Movement speed multiplier while carrying more than the inventory's
+## capacity. Overencumbered players also cannot sprint or jump.
+@export var encumbered_speed_multiplier: float = 0.5
 
 # ── Interaction ──────────────────────────────────────────────────────────────
 @export_group("Interaction")
@@ -329,7 +332,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= _gravity * delta
 
 	# ── Jump ─────────────────────────────────────────────────────────────────
-	if Input.is_action_just_pressed("jump") and is_on_floor() and _can_pay_jump():
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not is_overencumbered() and _can_pay_jump():
 		velocity.y = jump_velocity
 
 	# ── Crouch ───────────────────────────────────────────────────────────────
@@ -348,6 +351,8 @@ func _physics_process(delta: float) -> void:
 
 	# ── Horizontal movement ───────────────────────────────────────────────────
 	var current_speed: float = sprint_speed if _is_sprinting else (crouch_speed if _is_crouching else walk_speed)
+	if is_overencumbered():
+		current_speed *= clampf(encumbered_speed_multiplier, 0.0, 1.0)
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
 	var lerp_factor := lerp_speed if is_on_floor() else air_lerp_speed
@@ -371,7 +376,15 @@ func _physics_process(delta: float) -> void:
 ## recover past [member VitalsComponent.exhaustion_recovery] after running
 ## out, so sprint does not stutter at empty).
 func can_sprint() -> bool:
-	return not _is_crouching and (not _vitals or not _vitals.is_winded)
+	return not _is_crouching and (not _vitals or not _vitals.is_winded) and not is_overencumbered()
+
+
+## Whether the player's inventory is over its carry capacity.
+func is_overencumbered() -> bool:
+	if not is_instance_valid(_entity):
+		return false
+	var inventory := _entity.get_node_or_null(^"InventoryComponent") as InventoryComponent
+	return inventory != null and inventory.is_overencumbered()
 
 
 func _can_pay_jump() -> bool:

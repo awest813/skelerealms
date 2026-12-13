@@ -88,7 +88,7 @@ func drop_loot() -> bool:
 					continue
 				var ic := item_entity.get_component("ItemComponent") as ItemComponent
 				if ic:
-					ic.drop()
+					ic.drop(true) # quest items drop too, so they can be recovered
 				dropped.append(item_entity)
 
 	loot_dropped.emit(dropped, currencies)

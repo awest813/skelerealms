@@ -78,6 +78,7 @@ or `PerkSystem.multiplier(entity, &"barter_prices")`. The framework reads these:
 | `stamina_cost`, `mana_cost` | `CombatAction.can_afford` / `pay_cost`. |
 | `moxie_regen`, `will_regen` | `VitalsComponent` regeneration rates. |
 | `sprint_cost` | `FPSPlayerPuppet` sprint drain and jump cost. |
+| `carry_weight` | `InventoryComponent.get_max_weight` (use `stat_add`). |
 
 ```gdscript
 PerkSystem.register_perk(preload("res://perks/gunslinger.tres"))

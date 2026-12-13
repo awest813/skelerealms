@@ -34,7 +34,7 @@ A number of built-in components are offered for your convenience. More in-depth 
 - Equipment: This entity can equip items from an inventory into special equipment slots.
 - GOAP: Puts the entity under control of the built-in GOAP system. GOAP Actions come as child nodes.
 - Interactive: Allows the player (and others) to interact with this entity.
-- Inventory: Gives the entity an inventory, along with management tools. Can use a Loot Table to generate an inventory. Also keeps track of currency.
+- Inventory: Gives the entity an inventory: items, quantity stacks, ammo and currency, with carry weight and encumbrance. Can use a Loot Table to generate an inventory. See [Inventory](inventory.md).
 - Item: This entity is now an item, and can be moved from inventory to inventory. Item Components come as child nodes.
 - Loot Drop: Drops an associated loot table and the entity's carried inventory once when the entity dies.
 - Marker: This entity can be used as waypoints, or whatever else you need. (I use them as destinations to teleport to in the console.)

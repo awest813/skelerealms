@@ -146,7 +146,7 @@ func accept_barter(selling_modifier:float, buying_modifier:float, currency: Stri
 			if seen.has(id) or not SKEntityManager.instance or not side.source.has_item(id) or side.target.has_item(id): return false
 			var entity := SKEntityManager.instance.get_entity(StringName(id))
 			var item := entity.get_node_or_null("ItemComponent") as ItemComponent if entity else null
-			if item == null or not side.source.parent_entity or item.contained_inventory != side.source.parent_entity.name: return false
+			if item == null or item.quest_item or not side.source.parent_entity or item.contained_inventory != side.source.parent_entity.name: return false
 			if side.source == tx.customer and _current_shop and not shop_will_accept_item(_current_shop, StringName(id)): return false
 			seen[id] = true
 			moves.append({"source": side.source, "target": side.target, "id": id})

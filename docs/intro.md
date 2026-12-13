@@ -24,7 +24,7 @@ editor or use the built-in help.
 | Build a character or NPC | [Components](user%20guide/components.md), [Entities](user%20guide/entities.md), [NPCs](user%20guide/npcs.md) |
 | Build combat and firearms | [Combat](user%20guide/combat.md), [Weapons](user%20guide/weapons.md) |
 | Build a fantasy RPG with melee, bows and magic | [Fantasy games](user%20guide/fantasy_games.md) |
-| Build items, loot and progression | [Loot tables](user%20guide/loot_tables.md), [Progression](user%20guide/progression.md) |
+| Build items, loot and progression | [Inventory](user%20guide/inventory.md), [Loot tables](user%20guide/loot_tables.md), [Progression](user%20guide/progression.md) |
 | Build quests and dialogue | [Quests](user%20guide/quests.md), [Dialogue](user%20guide/dialogue.md) |
 | Ship a save system | [Save system](user%20guide/save_system.md) |
 | Work on the framework itself | [Architecture index](#architecture-and-audits), [API stability](architecture/api_stability.md), [tests/README.md](../tests/README.md) |
@@ -91,6 +91,7 @@ requires, and a game can replace default AI modules, UI and content freely.
 - [Companions](user%20guide/companions.md) - recruitment, follow orders, affinity
   and party management.
 - [Creatures](user%20guide/creatures.md) - non-humanoid bodies and steering.
+- [Inventory](user%20guide/inventory.md) - items, stacks, weight, quest items and equipment.
 - [Progression](user%20guide/progression.md) - skills, levels, perks and origins.
 - [Stealth provider](user%20guide/stealth_provider.md) - the extension point for
   game-specific visibility and detection.
