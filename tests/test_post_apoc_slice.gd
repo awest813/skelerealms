@@ -214,7 +214,7 @@ func test_repeated_sector_travel_keeps_actors_and_unlooted_cache_state() -> void
 	game.cells[1] = true
 	for i in 100:
 		await game.travel(i % 2)
-	assert_eq(game.manager.entities.size(), 5)
+	assert_eq(game.manager.entities.size(), 6, "Four raiders, Ivo and the player.")
 	assert_eq(game.streamer.loaded_cells(), [&"waste_1"])
 	assert_true(game.crates[0])
 	assert_true(game.cells[1])
@@ -277,3 +277,102 @@ func test_legacy_or_short_mission_arrays_restore_safe_defaults() -> void:
 	assert_eq(game.cells, [true, false])
 	assert_eq(game.crates, [false, false])
 	assert_eq(game.supplies.food, 2)
+
+# ── Factions: Raiders and Wardens ────────────────────────────────────────
+
+func _at_warden() -> void:
+	game.body.position = game.CENTERS[0] + game.WARDEN_POS + Vector3(0, 0, -1.5)
+
+func test_raider_kills_earn_warden_trust_once_and_unlock_trade() -> void:
+	assert_eq(game.warden_standing(), "Neutral")
+	_at_warden()
+	assert_false(game.interact(), "A neutral Warden will not trade.")
+	_kill_sector()
+	_kill_sector()
+	assert_eq(game.warden_reputation(), 2 * game.RAIDER_KILL_REP, "Each raider death counts once.")
+	assert_eq(game.warden_standing(), "Friendly")
+	_at_warden()
+	assert_false(game.interact(), "Trading costs scrap.")
+	game._inventory().add_money(game.TRADE_SCRAP, &"scrap")
+	var rounds:int = game._inventory().count_ammo(&"rifle_round")
+	var purge:int = game.supplies.purge
+	assert_true(game.interact())
+	assert_eq(game._inventory().currencies.get(&"scrap", 0), 0)
+	assert_eq(game._inventory().count_ammo(&"rifle_round"), rounds + game.TRADE_ROUNDS)
+	assert_eq(game.supplies.purge, purge + 1)
+
+func test_allied_player_joins_wardens_and_extraction_promotes() -> void:
+	_kill_sector()
+	await game.travel(1)
+	_kill_sector()
+	await game.travel(0)
+	assert_eq(game.warden_standing(), "Allied")
+	_at_warden()
+	assert_true(game.interact())
+	assert_true(game.is_warden_member(), "Allies are recruited.")
+	assert_eq(CovenSystem.get_rank(game.player, game.WARDENS), 1)
+	game.cells[0] = true
+	game.cells[1] = true
+	game.body.position = game.CENTERS[0] + Vector3(0, 0.1, 12)
+	assert_true(game.interact())
+	assert_eq(CovenSystem.get_rank(game.player, game.WARDENS), 2, "Extraction promotes a Runner to Warden.")
+
+func test_shooting_ivo_turns_the_wardens_hostile() -> void:
+	await get_tree().physics_frame
+	for enemy in game.enemies: game._enemy_timers[enemy.name] = 999
+	game.camera.look_at(game.warden.position + Vector3(0, 0.9, 0), Vector3.UP)
+	HitPipeline.resolve_hitscan(game.get_world_3d().direct_space_state, game.camera.global_position,
+		-game.camera.global_basis.z, game.rifle.attack_action, str(game.player.name), game.rifle.id, game._exclusions())
+	assert_lt(game.warden.get_node("VitalsComponent").vitals.health, 100.0, "The shot must land on Ivo.")
+	assert_eq(game.warden_standing(), "Hostile")
+	assert_true(CovenSystem.is_hostile_to(game.warden, game.player))
+	_at_warden()
+	assert_false(game.interact(), "A hostile Warden refuses to talk.")
+	await get_tree().physics_frame
+	game.enemy_aim_spread = 0.0
+	game._enemy_timers[game.warden.name] = 0
+	var health:float = game._vitals().vitals.health
+	game._step_enemies(0)
+	assert_lt(game._vitals().vitals.health, health, "Hostile Wardens fight back.")
+
+func test_neutral_ivo_holds_fire() -> void:
+	await get_tree().physics_frame
+	for enemy in game.enemies: game._enemy_timers[enemy.name] = 999
+	game.enemy_aim_spread = 0.0
+	game._enemy_timers[game.warden.name] = 0
+	game._step_enemies(0)
+	assert_eq(game._vitals().vitals.health, 100.0)
+	assert_eq(game.warden.get_node("WeaponComponent").get_ready_ammo(), 9)
+
+func test_faction_standing_survives_save_load_and_restart() -> void:
+	_kill_sector()
+	await game.travel(1)
+	_kill_sector()
+	await game.travel(0)
+	_at_warden()
+	game.interact()
+	assert_true(game.is_warden_member())
+	game.save_run()
+	await game.streamer.stop_and_wait()
+	game.free()
+	await get_tree().process_frame
+	await _open()
+	assert_eq(game.warden_reputation(), 0, "A fresh run starts neutral.")
+	assert_true(game.load_run())
+	await _settle()
+	assert_eq(game.warden_reputation(), 4 * game.RAIDER_KILL_REP)
+	assert_true(game.is_warden_member(), "Runtime membership must load.")
+	game._refresh_dead()
+	assert_eq(game.warden_reputation(), 4 * game.RAIDER_KILL_REP, "Loaded kills must not be credited twice.")
+	game.restart()
+	await _settle()
+	assert_eq(game.warden_reputation(), 0)
+	assert_false(game.is_warden_member(), "Restart must undo the membership.")
+
+func test_leaving_the_game_unregisters_its_factions() -> void:
+	assert_not_null(CovenSystem.get_coven(game.WARDENS))
+	await game.streamer.stop_and_wait()
+	remove_child(game)
+	assert_null(CovenSystem.get_coven(game.WARDENS))
+	assert_null(CovenSystem.get_coven(game.RAIDERS))
+	add_child(game)

@@ -70,6 +70,7 @@ func _run() -> void:
 			var supplies:Dictionary = game.supplies.duplicate()
 			var gold:int = game._inventory().currencies.get(&"scrap", 0)
 			var hunger:float = game._needs().get_need(&"hunger")
+			var reputation:int = game.warden_reputation()
 			var dead:Array[bool] = []
 			for enemy in game.enemies: dead.append(enemy.get_node("VitalsComponent").is_dead)
 			_check(game.save_run(), "Disk save failed")
@@ -81,8 +82,10 @@ func _run() -> void:
 			_check(game.supplies == supplies, "Consumables changed on restore")
 			_check(game._inventory().currencies.get(&"scrap", 0) == gold, "Currency changed on restore")
 			_check(absf(game._needs().get_need(&"hunger") - hunger) < 0.01, "Needs changed on restore")
+			_check(game.warden_reputation() == reputation, "Warden reputation changed on restore")
 			for i in 4: _check(game.enemies[i].get_node("VitalsComponent").is_dead == dead[i], "Death state changed on restore")
-		_check(game.manager.entities.size() == 5, "Actor count changed")
+		_check(game.manager.entities.size() == 6, "Actor count changed")
+		_check(absi(game.warden_reputation()) <= CovenSystem.OPINION_MAX, "Reputation left its bounds")
 		_check(game.streamer.loaded_cells() == [StringName("waste_%d" % game.sector)], "Wrong sector mounted")
 		cycles += 1
 		if cycles % 15 == 0: _sample()

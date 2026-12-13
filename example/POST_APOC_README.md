@@ -36,7 +36,7 @@ press F6. To run a data pack produced with the included Windows Data Pack preset
 | Right mouse | Aim down sights with the carbine |
 | R | Reload from inventory reserve |
 | 1 / 2 | Carbine / crowbar |
-| E | Search a cache or fallen raider, collect a cell, or extract within 3 m |
+| E | Search a cache or fallen raider, collect a cell, talk to Ivo, or extract within 3 m |
 | H | Consume a medkit to restore up to 45 health |
 | J | Consume radiation treatment to remove up to 60 RAD |
 | K / L | Eat food / drink water to restore up to 60% hunger / hydration |
@@ -58,10 +58,21 @@ press F6. To run a data pack produced with the included Windows Data Pack preset
   and above, exposure damages health even after leaving the zone until treated.
 - Survival: hunger and thirst decay by 0.4% and 0.6% per in-game minute. Food
   and water restore 60%; at 5% or less, hunger/thirst cause health damage.
+- Factions: raiders and the Wardens are covens. The Wardens judge you by
+  reputation, shown on the HUD and above Ivo, the quartermaster beside the
+  extraction beacon. Each raider killed earns +20 once.
+  - At Friendly (25), Ivo trades 10 scrap for 12 rounds and a radiation
+    treatment.
+  - At Allied (60), talking to him enrols you as a Wardens Runner with a free
+    medkit, and extraction promotes you to Warden.
+  - Each hit on Ivo costs 40 reputation. Once the Wardens turn hostile, you are
+    expelled and Ivo fights back. Raiders shoot because their faction is
+    hostile, not because of a hard-coded rule.
 - Persistence: positions, actor deaths, gun state, ammo, scrap, collected cells,
-  caches, radiation, needs, supplies, sector and extraction completion survive save/load.
-- Streaming: scenery and active raider puppets are rebuilt on travel; five
-  persistent actors remain under `SKEntityManager`.
+  caches, radiation, needs, supplies, Warden reputation and membership, sector and
+  extraction completion survive save/load. Restart resets the factions.
+- Streaming: scenery and active raider puppets are rebuilt on travel; six
+  persistent actors (player, four raiders, Ivo) remain under `SKEntityManager`.
 
 The scene owns mission state and small consumable counters. Inventory owns ammo
 and scrap. Saves restore gun definitions without re-equipping a fresh magazine.

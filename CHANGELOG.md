@@ -4,6 +4,12 @@
 
 ### Faction support
 
+- Dead Signal now plays its factions. Raiders and the Wardens are covens, and
+  killing raiders earns Warden reputation. At Friendly, Ivo trades; at Allied,
+  he recruits you, and extraction promotes you. Shooting him turns the Wardens
+  hostile and he fights back. Reputation, membership and kill credit survive
+  save/load and reset on restart, and the game unregisters its covens when it
+  closes.
 - Fixed: player reputation never affected NPC behaviour. Reputation is a
   coven's opinion of the player coven, but the player was only judged through a
   `CovensComponent`, which the player usually lacks. The player now always

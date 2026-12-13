@@ -80,6 +80,11 @@ func _run() -> void:
 	game.body.position = game.CENTERS[0] + Vector3(-6, 0.1, 9)
 	await _key(KEY_E)
 	_check(game.crates[0] and game._inventory().count_ammo(&"rifle_round") == 51, "E must scavenge the nearby cache once.")
+	game.body.position = game.CENTERS[0] + game.WARDEN_POS + Vector3(0, 0, -1.5)
+	await _key(KEY_E)
+	_check(game._message.begins_with("Ivo:") and game.warden_standing() == "Neutral", "E must talk to the neutral Warden.")
+	_check(game._hud.text.contains("WARDENS NEUTRAL"), "The HUD must show Warden standing.")
+	game.body.position = game.CENTERS[0] + Vector3(-6, 0.1, 9)
 	var start:Vector3 = game.body.position
 	Input.action_press(&"move_forward")
 	for frame in 20: await get_tree().physics_frame
