@@ -7,6 +7,7 @@ var _owns_pause:bool = false
 var _timer_was_paused:bool = false
 var _status:Label
 var title_text:String = "DEAD SIGNAL"
+const LAUNCHER_PATH := "res://launcher.tscn"
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -27,7 +28,10 @@ func _ready() -> void:
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.add_theme_font_size_override("font_size", 24)
 	buttons.add_child(_status)
-	for entry in [["Resume", close], ["Save run", _save], ["Load run", _load], ["Restart run", _restart], ["Quit", _quit]]:
+	var entries:Array = [["Resume", close], ["Save run", _save], ["Load run", _load], ["Restart run", _restart]]
+	if ResourceLoader.exists(LAUNCHER_PATH): entries.append(["Main menu", main_menu])
+	entries.append(["Quit", _quit])
+	for entry in entries:
 		var button := Button.new()
 		button.text = entry[0]
 		button.custom_minimum_size.y = 42
@@ -76,6 +80,11 @@ func _load() -> void:
 func _restart() -> void:
 	close()
 	encounter.restart()
+
+## Leave the encounter for the title screen. Unsaved progress is dropped.
+func main_menu() -> void:
+	close()
+	get_tree().change_scene_to_file(LAUNCHER_PATH)
 
 func _quit() -> void:
 	get_tree().quit()

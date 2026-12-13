@@ -75,6 +75,7 @@ func _initialize() -> void:
     Invoke-DistributionEngine 'zombie' @('--headless', '--main-pack', $pack, 'res://zombie_playback.tscn') 'ZOMBIE INPUT SMOKE: 0 failures'
     Invoke-DistributionEngine 'scifi' @('--headless', '--main-pack', $pack, 'res://scifi_playback.tscn') 'SCIFI INPUT SMOKE: 0 failures'
     Invoke-DistributionEngine 'space' @('--headless', '--main-pack', $pack, 'res://space_playback.tscn') 'SPACE INPUT SMOKE: 0 failures'
+    Invoke-DistributionEngine 'launcher' @('--headless', '--main-pack', $pack, 'res://launcher_playback.tscn') 'LAUNCHER SMOKE: 0 failures'
     if ((Get-FrameworkFingerprint $repo).digest -ne $fingerprint) { throw 'Source changed during distribution verification.' }
     $passed = $true
 } finally {

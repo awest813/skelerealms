@@ -7,6 +7,8 @@ weapon heat and suit oxygen. It does not load another genre's encounter script.
 
 ## Launch
 
+Run the prepared project and pick this game on the title screen, or launch its scene directly:
+
 From the repository root with the pinned Godot 4.6.3 installation:
 
 ```powershell

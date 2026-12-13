@@ -5,6 +5,11 @@ const DamagePolicy := preload("res://scripts/post_apoc_damage.gd")
 const PauseMenu := preload("res://scripts/encounter_pause_menu.gd")
 const CENTERS := [Vector3(16, 0, 16), Vector3(112, 0, 16)]
 @export var save_slot:String = "dead_signal"
+## Seconds an enemy needs after gaining sight before its first shot.
+const ENEMY_REACTION_TIME := 0.7
+## Enemy aim cone half-angle in degrees against a stationary player. Tests
+## pin it to 0 for deterministic hits.
+var enemy_aim_spread:float = 6.0
 var ai_enabled:bool = true
 var ready_to_play:bool = false
 var transitioning:bool = false
@@ -228,7 +233,7 @@ func _sync_visuals() -> void:
 		puppet.look_at(Vector3(body.position.x, puppet.position.y, body.position.z), Vector3.UP)
 		_add_hurtbox(puppet, enemy)
 		enemy_bodies[enemy.name] = puppet
-		_enemy_timers[enemy.name] = 1.5
+		_enemy_timers[enemy.name] = 1.5 + randf_range(0.0, 0.6)
 	_sync_markers()
 
 func _refresh_dead() -> void:
@@ -381,14 +386,24 @@ func _step_enemies(delta:float) -> void:
 		enemy.position = puppet.position
 		if offset.length_squared() > 0.01:
 			puppet.look_at(Vector3(body.position.x, puppet.position.y, body.position.z), Vector3.UP)
+		# Out of sight the shot timer holds at a reaction delay, so an enemy that
+		# spots the player (or rounds a corner) does not fire on the same frame.
+		if not sight: _enemy_timers[enemy.name] = maxf(_enemy_timers[enemy.name], ENEMY_REACTION_TIME)
 		if not sight or _enemy_timers[enemy.name] > 0: continue
 		if weapon.get_ready_ammo() == 0:
 			weapon.start_reload()
 			continue
 		if weapon.try_fire() == WeaponComponent.FireResult.FIRED:
-			_enemy_timers[enemy.name] = 1.4
-			HitPipeline.resolve_hitscan(get_world_3d().direct_space_state, muzzle, camera.global_position - muzzle,
+			_enemy_timers[enemy.name] = 1.4 + randf_range(-0.2, 0.35) # desynchronise volleys
+			HitPipeline.resolve_hitscan(get_world_3d().direct_space_state, muzzle, _enemy_aim(muzzle),
 				raider_rifle.attack_action, str(enemy.name), raider_rifle.id, exclusions, weapon.get_damage_scale())
+
+## Enemy marksmanship: a few degrees of cone standing still, wider against a
+## moving player, so distance, movement and cover decide fights instead of
+## every enemy round landing.
+func _enemy_aim(from:Vector3) -> Vector3:
+	var speed := Vector2(body.velocity.x, body.velocity.z).length()
+	return WeaponController.spread_direction(camera.global_position - from, enemy_aim_spread + minf(speed * 0.6, 3.5))
 
 func _unhandled_input(event:InputEvent) -> void:
 	if not ready_to_play: return

@@ -258,6 +258,7 @@ func test_streaming_churn_keeps_loadouts_and_actor_count() -> void:
 func test_guard_fire_consumes_ammo_and_solid_cover_stops_it() -> void:
 	await get_tree().physics_frame
 	var guard:SKEntity = game.enemies[0]
+	game.enemy_aim_spread = 0.0
 	game._enemy_timers[guard.name] = 0
 	game._enemy_timers[game.enemies[1].name] = 999
 	game._step_enemies(0)
@@ -272,6 +273,7 @@ func test_guard_fire_consumes_ammo_and_solid_cover_stops_it() -> void:
 	cover.add_child(shape)
 	game.add_child(cover)
 	await get_tree().physics_frame
+	game.enemy_aim_spread = 0.0
 	game._enemy_timers[guard.name] = 0
 	guard.get_node("WeaponComponent")._process(2)
 	var hp:float = game._vitals().vitals.health

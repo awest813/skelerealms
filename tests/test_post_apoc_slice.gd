@@ -185,6 +185,7 @@ func test_restart_restores_resources_and_cancels_transient_actions() -> void:
 func test_raiders_fire_with_ammo_and_respect_solid_cover() -> void:
 	await get_tree().physics_frame
 	var enemy:SKEntity = game.enemies[0]
+	game.enemy_aim_spread = 0.0
 	game._enemy_timers[enemy.name] = 0
 	game._enemy_timers[game.enemies[1].name] = 999
 	game._step_enemies(0)
@@ -199,6 +200,7 @@ func test_raiders_fire_with_ammo_and_respect_solid_cover() -> void:
 	cover.add_child(shape)
 	game.add_child(cover)
 	await get_tree().physics_frame
+	game.enemy_aim_spread = 0.0
 	game._enemy_timers[enemy.name] = 0
 	enemy.get_node("WeaponComponent")._process(2)
 	var health:float = game._vitals().vitals.health

@@ -129,11 +129,12 @@ godot --path .local/example
 ```
 
 The prepared host lives in `.local/example` and links the addon without symlinks.
-Controls include `WASD` to move, `E` to interact, `F5` to quick-save and `F9` to
-quick-load.
-
-For a playable sword/bow/magic encounter, run `res://fantasy.tscn` in the prepared
-host. See [The Ashen Ward controls and verification](example/FANTASY_README.md).
+Running the project opens a title screen listing all seven bundled games (fantasy,
+post-apocalyptic, modern, zombie, sci-fi, space and an open district); pick one with
+the mouse or keys `1`–`7`. In game, `Esc` pauses (save, load, restart, main menu),
+`F5`/`F9` save and load. Each game's README lists its controls, e.g.
+[The Ashen Ward](example/FANTASY_README.md). The original framework demo world is
+still available as `res://main.tscn`.
 
 ### Start a separate project
 

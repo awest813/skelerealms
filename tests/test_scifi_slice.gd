@@ -328,6 +328,7 @@ func test_sentry_navigates_around_cover_and_fires_finite_cells() -> void:
 	var weapon:WeaponComponent = enemy.get_node("WeaponComponent")
 	var before:int = weapon.get_total_ammo()
 	var detour:float = 0
+	game.enemy_aim_spread = 0.0
 	game._enemy_timers[enemy.name] = 0
 	for frame in 600:
 		await get_tree().physics_frame

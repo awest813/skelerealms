@@ -3,6 +3,7 @@ extends Node3D
 ## two streamed rooms and actual SaveSystem disk persistence.
 
 const DamagePolicy := preload("res://scripts/fantasy_damage.gd")
+const PauseMenu := preload("res://scripts/encounter_pause_menu.gd")
 const ROOM_CENTERS := [Vector3(16, 0, 16), Vector3(112, 0, 16)]
 
 ## Override for isolated integration-test saves.
@@ -31,6 +32,7 @@ var _hud:Label
 var _status:Label
 var _weapon_visual:MeshInstance3D
 var _baseline:Dictionary
+var pause_menu:Control
 
 
 func _ready() -> void:
@@ -52,6 +54,14 @@ func _ready() -> void:
 	_make_player_body()
 	_make_lighting()
 	_make_hud()
+	var pause_canvas := CanvasLayer.new()
+	pause_canvas.layer = 20
+	add_child(pause_canvas)
+	pause_menu = PauseMenu.new()
+	pause_menu.title_text = "THE ASHEN WARD"
+	pause_menu.encounter = self
+	pause_menu.pause_changed.connect(func(_paused): body.velocity = Vector3.ZERO)
+	pause_canvas.add_child(pause_menu)
 	streamer = CellStreamer.new()
 	add_child(streamer)
 	var space := WorldspaceDefinition.new()
@@ -469,7 +479,7 @@ func _make_hud() -> void:
 func _update_hud() -> void:
 	var inventory := player.get_node("InventoryComponent") as InventoryComponent
 	var enemy_vitals := enemies[room].get_node("VitalsComponent") as VitalsComponent
-	_hud.text = "SKELEREALMS  /  THE ASHEN WARD\n%s  ·  Warden %d HP\nHealth %d   Stamina %d   Mana %d   Arrows %d   Gold %d\n1 Sword  ·  2 Bow  ·  3 Ember  ·  LMB attack  ·  RMB block\nWASD move  ·  R nock  ·  E loot  ·  Tab travel  ·  F5/F9 save/load" % [
+	_hud.text = "SKELEREALMS  /  THE ASHEN WARD\n%s  ·  Warden %d HP\nHealth %d   Stamina %d   Mana %d   Arrows %d   Gold %d\n1 Sword  ·  2 Bow  ·  3 Ember  ·  LMB attack  ·  RMB block\nWASD move  ·  R nock  ·  E loot  ·  Tab travel  ·  F5/F9 save/load  ·  Esc pause" % [
 		["Outer shrine", "Inner crypt"][room], enemy_vitals.vitals.health,
 		_vitals().vitals.health, _vitals().vitals.moxie, _vitals().vitals.will,
 		inventory.count_ammo(&"arrow"), inventory.currencies.get(&"gold", 0)]

@@ -8,6 +8,8 @@ Repeated calls do not replenish the wave. Death requires restoring or restarting
 
 ## Launch
 
+Run the prepared project and pick this game on the title screen, or launch its scene directly:
+
 From the repository root, using the pinned Godot 4.6.3 installation:
 
 ```powershell

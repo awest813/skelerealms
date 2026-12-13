@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Example game readiness
+
+- Added a title screen (`launcher.tscn`, now the run scene) listing all seven
+  games; pause menus gain "Main menu", the fantasy arena gains the shared pause
+  menu, and Esc in the district returns to the title. `launcher_playback.tscn`
+  opens every game twice in one process and is part of the framework and
+  distribution gates.
+- Enemy riflemen in the post-apocalyptic, modern and sci-fi games no longer hit
+  every shot in lockstep: they aim inside a 6° cone (wider against a moving
+  player), wait 0.7 s after gaining sight, and jitter their fire interval. An idle
+  player previously dropped to 10 HP in eight seconds in Dead Signal.
+
 ### Dialogue and choice-flag audit
 
 - Fixed: schedule `ContinuityCondition` compared flags with `==` against a float,

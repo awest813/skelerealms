@@ -10,6 +10,8 @@ Dead Signal. The default minimal example remains available.
 
 ## Launch
 
+Run the prepared project and pick this game on the title screen, or launch its scene directly:
+
 From the repository root with Godot 4.6.3 installed under `.local`:
 
 ```powershell

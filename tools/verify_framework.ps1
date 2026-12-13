@@ -70,6 +70,7 @@ try {
     Invoke-EngineStep 'zombie-input-smoke' @('--headless', '--path', $hostDir, 'res://zombie_playback.tscn') 'ZOMBIE INPUT SMOKE: 0 failures'
     Invoke-EngineStep 'scifi-input-smoke' @('--headless', '--path', $hostDir, 'res://scifi_playback.tscn') 'SCIFI INPUT SMOKE: 0 failures'
     Invoke-EngineStep 'space-input-smoke' @('--headless', '--path', $hostDir, 'res://space_playback.tscn') 'SPACE INPUT SMOKE: 0 failures'
+    Invoke-EngineStep 'launcher-smoke' @('--headless', '--path', $hostDir, 'res://launcher_playback.tscn') 'LAUNCHER SMOKE: 0 failures'
     if ((Get-FrameworkFingerprint $repo).digest -ne $sourceFingerprint.digest) {
         throw 'Source changed during verification. Re-run against the final source.'
     }

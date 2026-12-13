@@ -134,7 +134,7 @@ func _physics_process(delta:float) -> void:
 func _process(_delta:float) -> void:
 	if not ready_to_play:
 		return
-	_hud.text = "BURNSIDE DISTRICT · %d / %d cells mounted\nWASD move · Shift fast travel test · E interact · F5 save · F9 load\n%s" % [
+	_hud.text = "BURNSIDE DISTRICT · %d / %d cells mounted\nWASD move · Shift fast travel test · E interact · F5 save · F9 load · Esc menu\n%s" % [
 		streamer.loaded_cells().size(), CELL_COUNT, _message]
 
 func _unhandled_input(event:InputEvent) -> void:
@@ -144,6 +144,10 @@ func _unhandled_input(event:InputEvent) -> void:
 		KEY_E: interact()
 		KEY_F5: _message = "Saved." if SaveSystem.save(save_slot) else "Save failed."
 		KEY_F9: _message = "Restoring district…" if SaveSystem.load_slot(save_slot) else "No readable save."
+		KEY_ESCAPE:
+			# No pause menu here: Esc returns to the title screen when one exists.
+			if ResourceLoader.exists("res://launcher.tscn"):
+				get_tree().change_scene_to_file("res://launcher.tscn")
 
 func interact() -> bool:
 	if not ready_to_play or restoring or not is_instance_valid(_camp):
