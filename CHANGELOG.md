@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Companions and enemy AI
+
+- Companions now fight for the player:
+  - They engage anyone who targets or hurts the player, and join fights the
+    player starts against NPCs that fight back or are hostile. They stay out
+    of stray hits on bystanders.
+  - New: `CompanionSystem.assist_player`, `combat_assist`, `assist_range`,
+    the `companion_assisting` signal, `is_companion` and `watch_player`.
+  - Player friendly fire no longer turns a companion hostile. It costs a
+    rate-limited point of affinity instead. Companions ignore each other's
+    hits.
+  - Fixed: a companion fighting when the player fast-travelled stayed behind
+    in combat forever. It now breaks off and catches up.
+  - Fixed: dead companions kept teleporting after the player.
+  - Fixed: companions kept walking into the player after arriving.
+- Enemy AI (default threat response):
+  - Fixed: corpses retaliated when hit.
+  - Fixed: the "Friend" friendly-fire setting tolerated hits forever. It now
+    turns on a friend after `friendly_fire_tolerance` hits within
+    `friendly_fire_window` seconds, as documented.
+  - Fixed: the `assistance` setting did nothing. Attacked NPCs now call nearby
+    allies for help (`help_radius`, `called_for_help`).
+  - New morale: `flee_health_fraction`.
+  - Fleeing no longer re-triggers on every hit and ends when the NPC is safe
+    (`flee_safe_distance`, `is_fleeing`, `stop_fleeing`, `stopped_fleeing`).
+- `NPCComponent`: new `combat_leash_distance`, `add_enemy` and `forget_enemy`.
+
 ### Framework audit
 
 - Status effects:

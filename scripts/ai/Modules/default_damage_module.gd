@@ -94,6 +94,10 @@ func process_damage(info:DamageInfo) -> void:
 	# Could also add behavior somewhere to avoid areas that cause damage. Looking at you, Lydia Skyrim.
 	if not info.offender == "":
 		_npc.hit_by.emit(info.offender)
+		# Runs after this NPC's own reaction, so companions see whether it fights back.
+		var companions = CompanionSystem
+		if companions and CovenSystem.is_player(info.offender):
+			companions.on_player_attacked(_npc.parent_entity.name)
 	
 	damage_received.emit()
 

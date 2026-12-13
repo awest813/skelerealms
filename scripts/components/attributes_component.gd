@@ -33,7 +33,7 @@ func get_attribute(attribute:StringName, default:Variant = 0) -> Variant:
 func get_effective_attribute(attribute:StringName) -> float:
 	var raw:Variant = get_attribute(attribute, 0)
 	var base := float(raw) if (raw is int or raw is float) else 0.0
-	var ps := get_node_or_null(^"/root/PerkSystem")
+	var ps = PerkSystem
 	if ps and parent_entity and ps.has_method(&"get_stat"):
 		return float(ps.get_stat(parent_entity, StringName("attr_%s" % attribute), base))
 	return base

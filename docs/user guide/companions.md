@@ -82,4 +82,28 @@ Recruit, dismiss, and gate dialogue on companions:
   `cargo_count()` guarding capacity; the barter menu works against any
   vendor-side inventory.
 - Companion combat needs no extra wiring: recruited NPCs fight with the
-  standard NPC combat pipeline when threatened.
+  standard NPC combat pipeline when threatened. See "Combat" below.
+
+## Combat
+
+Recruited companions defend the player automatically (`combat_assist`, on by
+default). Companions join when:
+
+- an NPC makes the player its combat target;
+- the player takes damage from someone;
+- the player strikes an NPC that fights back or is hostile to them. A stray
+  hit on a peaceful bystander does not start a war.
+
+Only living companions in the same world, within `assist_range` (60 m) of the
+player, join. The player and other companions are never targets. Each
+engagement emits `companion_assisting(companion, enemy)`. Call
+`CompanionSystem.assist_player(enemy_ref)` yourself for scripted ambushes.
+
+The player's hits never turn a companion hostile. Instead, each volley of
+friendly fire costs `friendly_fire_affinity` (1) affinity, at most once per
+`friendly_fire_cooldown` (3 s). Companions also ignore hits from each other.
+
+If the player leaves the world or gets past `catchup_distance` mid-fight, a
+following companion ends combat and catches up. Dead companions stop following.
+Once a companion arrives within `follow_distance`, it stops rather than
+walking into the player.

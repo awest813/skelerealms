@@ -38,6 +38,19 @@ const StealthDetectorModule = preload("default_stealth_detection.gd")
 ## Ally: During combat, will ignore all attacks from friend. Outside of combat, behaves in the same way is "Friend" in combat. [br]
 @export_enum("Neutral", "Friend", "Ally") var friendly_fire_behavior:int = 1
 
+## How many hits from a friend a "Friend" NPC tolerates during combat within
+## [member friendly_fire_window] seconds before it turns on them.
+@export var friendly_fire_tolerance:int = 3
+## Seconds over which friendly hits are counted. See [member friendly_fire_tolerance].
+@export var friendly_fire_window:float = 10.0
+## Allies within this distance of an attacked "Helps people" NPC may join the fight.
+@export var help_radius:float = 25.0
+## Morale: when hit at or below this fraction of max health, the NPC flees
+## (unless Foolhardy). 0 disables morale checks.
+@export_range(0.0, 1.0, 0.01) var flee_health_fraction:float = 0.0
+## A fleeing NPC calms down once every threat is farther than this.
+@export var flee_safe_distance:float = 40.0
+
 @export var warn_radius:float = 20
 @export var attack_radius:float = 8
 ## Seconds between vigilance decisions while watching a threat.
@@ -53,11 +66,34 @@ var _vigilance_elapsed:float = 0.0
 var _warned:bool = false
 ## Whether this NPC is currently investigating a position.
 var _investigating: bool = false
+## RefID this NPC is fleeing from, or empty.
+var fleeing_from:StringName = &""
+## Module clock (seconds), advanced in _process.
+var _clock:float = 0.0
+## Friendly-fire hit times per attacker RefID.
+var _friendly_hits:Dictionary = {}
+## Clock time an attacker last triggered a call for help (throttle).
+var _help_called:Dictionary = {}
+var _flee_check_elapsed:float = 0.0
+
+## Emitted when this NPC asks allies for help against [param attacker].
+signal called_for_help(attacker:StringName, helpers:Array)
+## Emitted when a fleeing NPC feels safe again.
+signal stopped_fleeing(from:StringName)
 
 
 func _ready() -> void:
 	_npc.awareness_state_changed.connect(_handle_perception_info.bind())
-	_npc.hit_by.connect(func(who): _aggress(SKEntityManager.instance.get_entity(who) if SKEntityManager.instance else null))
+	_npc.hit_by.connect(_on_hit_by)
+
+
+func _on_hit_by(who) -> void:
+	if _is_self_dead():
+		return # corpses do not retaliate
+	var attacker:SKEntity = SKEntityManager.instance.get_entity(who) if SKEntityManager.instance else null
+	_aggress(attacker)
+	if attacker and is_instance_valid(attacker) and not _is_friendly(attacker):
+		call_for_help(attacker)
 
 
 func _handle_perception_info(what:StringName, state:int) -> void:
@@ -135,6 +171,13 @@ func _stop_vigilance() -> void:
 
 
 func _process(delta:float) -> void:
+	if is_finite(delta) and delta > 0.0:
+		_clock += delta
+	if fleeing_from != &"":
+		_flee_check_elapsed += maxf(delta, 0.0)
+		if _flee_check_elapsed >= 0.5:
+			_flee_check_elapsed = 0.0
+			_check_flee_safety()
 	if _vigilant_target == &"":
 		return
 	# Inspector ranges do not constrain script assignments. Clamp invalid
@@ -197,6 +240,7 @@ func _begin_attack(e:SKEntity) -> void:
 		2, 3:
 			# Add to goap memory
 			_npc.printe("aggressive/frenzied response")
+			stop_fleeing()
 			_npc.set_combat_target(e.name)
 			_add_enemy(e)
 			# This will begin combat, because NPCs have a recurring goal where all enemies must be dead
@@ -239,8 +283,38 @@ func _enter_vigilant_stance() -> void:
 func _flee(e:SKEntity) -> void:
 	# tell GOAP to flee from enemies
 	_npc.printe("flee")
+	if fleeing_from == e.name:
+		return # already running from them; don't stack objectives
+	fleeing_from = e.name
+	_flee_check_elapsed = 0.0
 	_npc.add_objective({"flee_from_enemies" : true}, true, 10)
 	_npc.flee.emit(e.name)
+
+
+## Whether this NPC is currently running away.
+func is_fleeing() -> bool:
+	return fleeing_from != &""
+
+
+## Stop fleeing once the threat is dead, gone, in another world or far away.
+func _check_flee_safety() -> void:
+	var e:SKEntity = SKEntityManager.instance.get_entity(fleeing_from) if SKEntityManager.instance else null
+	var safe := e == null or not is_instance_valid(e) or e.world != _npc.parent_entity.world
+	if not safe:
+		var vitals := e.get_node_or_null("VitalsComponent") as VitalsComponent
+		safe = (vitals and vitals.is_dead) or _npc.parent_entity.position.distance_to(e.position) > maxf(flee_safe_distance, 0.0)
+	if safe:
+		stop_fleeing()
+
+
+## End fleeing (removes the flee objective and emits [signal stopped_fleeing]).
+func stop_fleeing() -> void:
+	if fleeing_from == &"":
+		return
+	var from := fleeing_from
+	fleeing_from = &""
+	_npc.remove_objective_by_goals({"flee_from_enemies" : true})
+	stopped_fleeing.emit(from)
 
 
 ## Response to being hit.
@@ -248,9 +322,24 @@ func _aggress(e:SKEntity) -> void:
 	if not e or not is_instance_valid(e):
 		return # attacker no longer exists
 	# "Coward", "Cautious", "Average", "Brave", "Foolhardy"
+	# Recruited companions never turn on the player (or each other) over stray
+	# shots; player volleys cost a little affinity instead (see CompanionSystem).
+	var companions = CompanionSystem
+	if companions and companions.is_companion(_npc.parent_entity.name):
+		if CovenSystem.is_player(e):
+			companions.on_friendly_fire(_npc.parent_entity.name)
+			_npc.friendly_fire_response.emit()
+			return
+		if companions.is_companion(e.name):
+			_npc.friendly_fire_response.emit()
+			return
 	# Check friendly fire behavior first
 	if _is_friendly(e):
 		_handle_friendly_fire(e)
+		return
+	# Morale: badly hurt NPCs run unless they never flee.
+	if confidence != 4 and _health_fraction() <= flee_health_fraction and flee_health_fraction > 0.0:
+		_flee(e)
 		return
 	var threat = _determine_threat(e)
 	match confidence:
@@ -370,8 +459,13 @@ func _handle_friendly_fire(e: SKEntity) -> void:
 			_begin_attack(e)
 		1: # Friend — during combat ignore a few hits, outside combat aggro
 			if _npc.in_combat:
-				# During combat, tolerate friendly fire (don't retaliate)
-				_npc.printe("friendly fire during combat from %s — tolerating" % e.name)
+				# Tolerate stray hits; too many in a short window is deliberate.
+				if _count_friendly_hit(e.name) > maxi(friendly_fire_tolerance, 0):
+					_npc.printe("friendly fire from %s exceeded tolerance — retaliating" % e.name)
+					_friendly_hits.erase(e.name)
+					_begin_attack(e)
+				else:
+					_npc.printe("friendly fire during combat from %s — tolerating" % e.name)
 			else:
 				# Outside combat, retaliate
 				_npc.printe("friendly fire outside combat from %s — retaliating" % e.name)
@@ -382,6 +476,76 @@ func _handle_friendly_fire(e: SKEntity) -> void:
 			else:
 				_npc.printe("ally friendly fire outside combat from %s — tolerating" % e.name)
 	_npc.friendly_fire_response.emit()
+
+
+## Record a friendly hit from [param ref] and return hits inside the window.
+func _count_friendly_hit(ref: StringName) -> int:
+	var window := maxf(friendly_fire_window, 0.0) if is_finite(friendly_fire_window) else 10.0
+	var hits:Array = _friendly_hits.get(ref, [])
+	hits = hits.filter(func(t: float) -> bool: return _clock - t <= window)
+	hits.append(_clock)
+	_friendly_hits[ref] = hits
+	return hits.size()
+
+
+func _is_self_dead() -> bool:
+	if not is_instance_valid(_npc) or not is_instance_valid(_npc.parent_entity):
+		return true
+	var vitals := _npc.parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	return vitals != null and vitals.is_dead
+
+
+func _health_fraction() -> float:
+	var vitals := _npc.parent_entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals == null:
+		return 1.0
+	var max_health := float(vitals.vitals.get("max_health", 100.0))
+	if max_health <= 0.0:
+		return 1.0
+	return clampf(float(vitals.vitals["health"]) / max_health, 0.0, 1.0)
+
+
+## Ask nearby allies to join the fight against [param attacker]. An ally helps
+## when its own threat module has "Helps people", it likes this NPC above its
+## [member assistance_threshold], it likes the attacker less than this NPC, and
+## it is not peaceful or already fighting. Throttled to once per second per
+## attacker. Returns the helpers' RefIDs.
+func call_for_help(attacker: SKEntity) -> Array:
+	var helpers:Array = []
+	if attacker == null or not is_instance_valid(attacker) or SKEntityManager.instance == null:
+		return helpers
+	if _help_called.has(attacker.name) and _clock - float(_help_called[attacker.name]) < 1.0:
+		return helpers
+	_help_called[attacker.name] = _clock
+	var me := _npc.parent_entity
+	var radius_sq := maxf(help_radius, 0.0) ** 2
+	for ref in SKEntityManager.instance.entities:
+		var other:SKEntity = SKEntityManager.instance.entities[ref]
+		if other == null or not is_instance_valid(other) or other == me or other == attacker:
+			continue
+		if other.world != me.world or other.position.distance_squared_to(me.position) > radius_sq:
+			continue
+		var npc := other.get_node_or_null("NPCComponent") as NPCComponent
+		if npc == null or npc.in_combat:
+			continue
+		var module := _threat_module_of(npc)
+		if module == null or module == self or module.assistance != 1 or module.aggression == 0 or module._is_self_dead():
+			continue
+		var likes_victim := npc.determine_opinion_of(me.name)
+		if likes_victim <= module.assistance_threshold or npc.determine_opinion_of(attacker.name) >= likes_victim:
+			continue
+		module._begin_attack(attacker)
+		helpers.append(other.name)
+	if not helpers.is_empty():
+		called_for_help.emit(attacker.name, helpers)
+	return helpers
+
+
+static func _threat_module_of(npc: NPCComponent) -> Node:
+	for child in npc.get_children():
+		if child.has_method(&"get_type") and child.get_type() == "DefaultThreatResponseModule":
+			return child
+	return null
 
 
 func get_type() -> String:

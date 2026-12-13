@@ -22,6 +22,15 @@ func get_type() -> String:
 	return "CompanionFollowModule"
 
 
+## Seconds between re-checks of the player's damage hook (the player entity
+## can be replaced on load).
+const WATCH_INTERVAL := 1.0
+
+## Whether the last update sent the puppet toward the player.
+var _moving: bool = false
+var _watch_elapsed: float = WATCH_INTERVAL
+
+
 func initialize() -> void:
 	_npc.updated.connect(_on_updated.bind())
 
@@ -33,17 +42,30 @@ func _companion() -> CompanionComponent:
 	return entity.get_component("CompanionComponent") as CompanionComponent
 
 
-func _on_updated(_delta: float) -> void:
+func _on_updated(delta: float) -> void:
 	var comp := _companion()
 	if comp == null or not comp.recruited or not comp.following:
+		_moving = false
 		return
-	if _npc._busy:
+	var entity: SKEntity = _npc.parent_entity
+	if entity == null or not is_instance_valid(entity) or _is_dead(entity):
 		return
+	_watch_elapsed += maxf(delta, 0.0) if is_finite(delta) else 0.0
+	if _watch_elapsed >= WATCH_INTERVAL:
+		_watch_elapsed = 0.0
+		var companions = CompanionSystem
+		if companions: companions.watch_player()
 	var anchor := GameInfo.world_origin
 	if anchor == null or not is_instance_valid(anchor):
 		return
-	var entity: SKEntity = _npc.parent_entity
-	if entity == null or not is_instance_valid(entity):
+	var left_behind := entity.world != GameInfo.world \
+		or _feet_position(entity).distance_to(anchor.global_position) > comp.catchup_distance
+	# A fight never strands a companion: if the player leaves the world or
+	# gets far away, the companion breaks off and catches up.
+	if _npc.in_combat and left_behind:
+		_npc.end_combat()
+	if _npc._busy:
+		_moving = false
 		return
 	# Cross-world travel (fast travel, doors): teleport along.
 	if entity.world != GameInfo.world:
@@ -53,10 +75,21 @@ func _on_updated(_delta: float) -> void:
 	if feet.distance_to(anchor.global_position) > comp.catchup_distance:
 		_place_near(entity, entity.world, anchor.global_position)
 		return
+	var puppet := _puppet(entity)
 	if feet.distance_to(anchor.global_position) > comp.follow_distance:
-		var puppet := _puppet(entity)
 		if puppet and puppet.has_method("set_movement_target"):
 			puppet.call("set_movement_target", anchor.global_position)
+			_moving = true
+	elif _moving:
+		# Arrived: stop here instead of walking into the player.
+		_moving = false
+		if puppet and puppet.has_method("set_movement_target"):
+			puppet.call("set_movement_target", feet)
+
+
+static func _is_dead(entity: SKEntity) -> bool:
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	return vitals != null and vitals.is_dead
 
 
 ## Puppet position when spawned, else the abstract entity position.

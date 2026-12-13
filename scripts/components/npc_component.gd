@@ -35,6 +35,9 @@ extends SKEntityComponent
 @export_enum("None", "Covens", "Self") var loyalty:int = 0
 ## How the opinion of something is calculated.
 @export_enum("Minimum", "Maximum", "Average") var opinion_mode:int = 0
+## Enemies farther than this (or in another world) are given up on, and combat
+## ends when none remain in reach. 0 = chase forever.
+@export var combat_leash_distance:float = 0.0
 
 #* Public
 var player_opinion:int
@@ -686,8 +689,36 @@ func can_see_entity(ref_id: StringName) -> bool:
 func set_combat_target(ref: StringName) -> void:
 	if ref == &"":
 		return
+	var changed := _combat_target != String(ref)
 	_combat_target = String(ref)
 	in_combat = true
+	# Recruited companions defend the player against anyone who turns on them.
+	if changed:
+		var companions = CompanionSystem
+		if companions and CovenSystem.is_player(ref) and is_instance_valid(parent_entity):
+			companions.assist_player(parent_entity.name)
+
+
+## Add [param ref] to the enemy list without switching the current target.
+func add_enemy(ref: StringName) -> void:
+	if ref == &"":
+		return
+	var enemies:Array = goap_memory.get("enemies", [])
+	if not enemies.has(ref):
+		enemies.append(ref)
+	goap_memory["enemies"] = enemies
+
+
+## Drop [param ref] from the enemy list (fled, forgiven, out of reach). Ends
+## combat when no living enemy remains.
+func forget_enemy(ref: StringName) -> void:
+	if goap_memory.has("enemies"):
+		(goap_memory["enemies"] as Array).erase(ref)
+		(goap_memory["enemies"] as Array).erase(String(ref))
+	if StringName(_combat_target) == ref:
+		_combat_target = ""
+	if in_combat:
+		_update_combat_state()
 
 
 ## Leave combat and clear the current target/enemy list.
@@ -724,6 +755,15 @@ func _update_combat_state() -> void:
 		_combat_target = String(target)
 
 
+## Whether [param e] escaped: in another world or past [member combat_leash_distance].
+func _beyond_leash(e: SKEntity) -> bool:
+	if combat_leash_distance <= 0.0 or not is_finite(combat_leash_distance) or not is_instance_valid(parent_entity):
+		return false
+	if e.world != parent_entity.world:
+		return true
+	return parent_entity.position.distance_to(e.position) > combat_leash_distance
+
+
 func _living_enemy_ref() -> StringName:
 	var manager := SKEntityManager.instance
 	if manager == null:
@@ -741,6 +781,8 @@ func _living_enemy_ref() -> StringName:
 			continue
 		var vitals := e.get_node_or_null("VitalsComponent") as VitalsComponent
 		if vitals and vitals.is_dead:
+			continue
+		if _beyond_leash(e):
 			continue
 		return ref
 	return &""
