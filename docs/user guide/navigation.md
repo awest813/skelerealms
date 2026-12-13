@@ -91,8 +91,13 @@ simply idles. Lower it for performance, raise it for more persistent patrols.
 ## Limitations
 
 - It is not a navmesh. It does not handle dynamic obstacles or local avoidance.
-- The heuristic across worlds is deliberately coarse; paths between worlds may be
-  less optimal than within one world.
+- Across worlds the A* heuristic is zero (Dijkstra), so cross-world searches
+  expand more nodes. Within a world it is straight-line distance, which is only
+  admissible when edge costs are at least the distance between their nodes;
+  author cheaper-than-distance edges and routes may not be the shortest.
+- Networks are inserted into each world's KD-tree in median order, so a road
+  authored as a sorted line of points still builds a shallow tree.
+  `nearest_point()` is an exact nearest-neighbour search.
 - Too many actors pathing at once is expensive. Budget the number of off-screen
   simulated actors.
 - The example host does not register `NavMaster`; integration is a game-side step.

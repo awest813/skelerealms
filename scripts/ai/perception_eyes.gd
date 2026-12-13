@@ -10,8 +10,11 @@ extends Node3D
 @export var light_level_threshold:float = 0.1
 @export var perception_interval:float = 0.25
 
+## Optional light probe. Without one, targets are treated as fully lit
+## (visibility then depends on range, FOV, line of sight and coverage).
 var light_probe:LightEstimation
 var t:Timer
+var _perceiving:bool = false
 
 
 signal perceived(percieved:PerceptionData)
@@ -23,7 +26,27 @@ func _ready() -> void:
 	add_child(t)
 	t.start(perception_interval)
 	t.timeout.connect(try_perception.bind())
-	light_probe = $Probe
+	light_probe = get_node_or_null(^"Probe") as LightEstimation
+
+
+## Light level at [param point]: the probe's estimate, or fully lit without one.
+func _light_level_at(point:Vector3) -> float:
+	if light_probe == null or not is_instance_valid(light_probe):
+		return 1.0
+	return await light_probe.get_light_level_for_point(point)
+
+
+## RIDs of the body these eyes belong to, so sight rays never stop on the
+## viewer's own collider (eyes usually sit inside or just above it).
+func _self_exclusions() -> Array[RID]:
+	var result:Array[RID] = []
+	var n:Node = get_parent()
+	while n:
+		if n is CollisionObject3D:
+			result.append((n as CollisionObject3D).get_rid())
+			break
+		n = n.get_parent()
+	return result
 
 
 ## Check if this can see a target
@@ -54,6 +77,7 @@ func check_sees_collider(pt:PhysicsBody3D) -> PerceptionData:
 		return PerceptionData.new("", 0)
 	var state = get_world_3d().direct_space_state
 	var q = PhysicsRayQueryParameters3D.create(global_position, pt.global_position)
+	q.exclude = _self_exclusions()
 	var c = state.intersect_ray(q)
 	if c: # if collider hit
 		var collider: Variant = c["collider"]
@@ -62,10 +86,11 @@ func check_sees_collider(pt:PhysicsBody3D) -> PerceptionData:
 				return PerceptionData.new(_find_ref_id(pt), 0)
 		else:
 			return PerceptionData.new(_find_ref_id(pt), 0)
-	# 4) Calculate light level
-	if light_probe == null:
-		return PerceptionData.new(_find_ref_id(pt), 0)
-	var light_level = await light_probe.get_light_level_for_point(pt.global_position)
+	# 4) Calculate light level at the target's middle (body origins are often
+	# at the feet, where the floor would shade the probe).
+	var light_level:float = await _light_level_at(_target_aabb(pt).get_center())
+	if not is_instance_valid(pt) or not is_inside_tree():
+		return PerceptionData.new("", 0)
 	if light_level < light_level_threshold:
 		return PerceptionData.new(_find_ref_id(pt), 0)
 	# 5) Calculate percent of coverage with AABBs
@@ -80,7 +105,7 @@ func get_thing_under_sight(pt:NavPoint) -> PerceptionData:
 	if not pt.world == GameInfo.world:
 		return null
 	# 1) See if target in range
-	if position.distance_to(pt.position) > view_distance:
+	if global_position.distance_to(pt.position) > view_distance:
 		return null
 	# 2) See if direction to target within FOV (horizontal and vertical)
 	var direction_to = (pt.position - global_position).normalized()
@@ -99,15 +124,16 @@ func get_thing_under_sight(pt:NavPoint) -> PerceptionData:
 		return null
 	# 3) Raycast check
 	await get_tree().physics_frame
+	if not is_inside_tree() or not get_world_3d():
+		return null
 	var state = get_world_3d().direct_space_state
 	var q = PhysicsRayQueryParameters3D.create(global_position, pt.position)
+	q.exclude = _self_exclusions()
 	var c = state.intersect_ray(q)
 	if not c: # if collider not hit
 		return null
 	var id = _find_ref_id(c["collider"])
-	if light_probe == null:
-		return PerceptionData.new(id, 0)
-	var light_level = await light_probe.get_light_level_for_point(pt.position)
+	var light_level:float = await _light_level_at(pt.position)
 	if light_level < light_level_threshold:
 		return null
 	return PerceptionData.new(id, light_level)
@@ -127,6 +153,16 @@ func look_for_entity(refID:StringName) -> PerceptionData:
 
 ## Try looking at everything in range.
 func try_perception() -> void:
+	# A sweep awaits physics and render frames per target; when it outlasts the
+	# timer interval, skip the tick instead of stacking overlapping sweeps.
+	if _perceiving or not is_inside_tree():
+		return
+	_perceiving = true
+	await _perception_sweep()
+	_perceiving = false
+
+
+func _perception_sweep() -> void:
 	var perception_targets = get_tree()\
 		.get_nodes_in_group("perception_target")\
 		.filter(func(x:Node):
@@ -153,7 +189,11 @@ func try_perception() -> void:
 			target = target_node.get_parent() as PhysicsBody3D
 		if target == null:
 			continue
+		if not is_instance_valid(target) or not is_inside_tree():
+			continue
 		var res = await check_sees_collider(target)
+		if not is_inside_tree():
+			return
 		if res.visibility > 0: # If we see it, emit signal
 			perceived.emit(res)
 			# print("percieved %s" % res)
@@ -161,37 +201,37 @@ func try_perception() -> void:
 			not_perceived.emit(res)
 
 
-## Calculates the approximate AABB coverage of a target by raycasting sample
-## points on the target's bounding box. Returns a value from 0.0 to 1.0.
-func _calculate_aabb_coverage(target: PhysicsBody3D, state: PhysicsDirectSpaceState3D) -> float:
-	# Try to get AABB from collision shapes or visual instances
+## Global-space bounds of a target from its collision shapes and visuals, or a
+## unit box around its origin when it has neither.
+func _target_aabb(target: PhysicsBody3D) -> AABB:
 	var aabb := AABB()
 	var found_aabb := false
 	for child in target.get_children():
 		if child is CollisionShape3D and child.shape:
-			var shape_aabb: AABB = child.shape.get_debug_mesh().get_aabb()
-			shape_aabb.position += child.position
+			var shape_aabb: AABB = (child as CollisionShape3D).transform * child.shape.get_debug_mesh().get_aabb()
 			if found_aabb:
 				aabb = aabb.merge(shape_aabb)
 			else:
 				aabb = shape_aabb
 				found_aabb = true
 		elif child is VisualInstance3D:
-			var vis_aabb: AABB = child.get_aabb()
-			vis_aabb.position += child.position
+			var vis_aabb: AABB = (child as VisualInstance3D).transform * (child as VisualInstance3D).get_aabb()
 			if found_aabb:
 				aabb = aabb.merge(vis_aabb)
 			else:
 				aabb = vis_aabb
 				found_aabb = true
-	
-	# Fallback: use a unit-sized AABB centered on the target
 	if not found_aabb:
-		aabb = AABB(target.global_position - Vector3(0.5, 0.5, 0.5), Vector3(1, 1, 1))
-	else:
-		# Transform AABB to global space
-		aabb.position += target.global_position - target.position
-	
+		return AABB(target.global_position - Vector3(0.5, 0.5, 0.5), Vector3(1, 1, 1))
+	# Transform AABB from target-local to global space (rotation and scale included).
+	return target.global_transform * aabb
+
+
+## Calculates the approximate AABB coverage of a target by raycasting sample
+## points on the target's bounding box. Returns a value from 0.0 to 1.0.
+func _calculate_aabb_coverage(target: PhysicsBody3D, state: PhysicsDirectSpaceState3D) -> float:
+	var aabb := _target_aabb(target)
+
 	# Sample points on the AABB surface: center + 6 face centers = 7 points
 	var sample_points: Array[Vector3] = []
 	var center = aabb.get_center()
@@ -204,8 +244,10 @@ func _calculate_aabb_coverage(target: PhysicsBody3D, state: PhysicsDirectSpaceSt
 	sample_points.append(Vector3(center.x, center.y, aabb.end.z)) # back face
 	
 	var hits := 0
+	var exclusions := _self_exclusions()
 	for sample_pt in sample_points:
 		var ray_q = PhysicsRayQueryParameters3D.create(global_position, sample_pt)
+		ray_q.exclude = exclusions
 		var result = state.intersect_ray(ray_q)
 		if result:
 			# Check if we hit the target itself, a child of the target, or a parent of the target
@@ -220,8 +262,10 @@ func _calculate_aabb_coverage(target: PhysicsBody3D, state: PhysicsDirectSpaceSt
 
 
 func _find_ref_id(n:Node) -> String:
+	if n == null:
+		return ""
 	var check:Node = n.get_parent()
-	while check.get_parent():
+	while check and check.get_parent():
 		if check is SKEntity:
 			return (check as SKEntity).name
 		check = check.get_parent()

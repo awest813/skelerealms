@@ -8,6 +8,11 @@ extends AIModule
 
 ## Distance that counts as arrived.
 const ARRIVAL_RADIUS := 1.5
+## A destination must move this far before the puppet is re-pathed.
+const RETARGET_DISTANCE := 0.25
+## Re-issue an unchanged destination this often, so a puppet whose path
+## query was dropped or finished short still gets there.
+const RESTEER_INTERVAL := 1.0
 
 
 func get_type() -> String:
@@ -35,12 +40,15 @@ func _on_updated(_delta: float) -> void:
 	if pkg == null:
 		_stand_up()
 		_last_pkg = null
+		_forget_steering()
 		return
 	if _npc._busy:
 		_stand_up()
+		_forget_steering()
 		return
 	if _following_companion():
 		_stand_up()
+		_forget_steering()
 		return
 	var entity: SKEntity = _npc.parent_entity
 	if entity == null or not is_instance_valid(entity):
@@ -48,6 +56,7 @@ func _on_updated(_delta: float) -> void:
 	var dest := _destination(pkg, entity)
 	if dest == null:
 		_stand_up()
+		_forget_steering()
 		return
 	if pkg != _last_pkg:
 		_stand_up()
@@ -57,9 +66,35 @@ func _on_updated(_delta: float) -> void:
 		_stand_up()
 		var puppet := _puppet(entity)
 		if puppet and puppet.has_method("set_movement_target"):
-			puppet.call("set_movement_target", dest)
-	elif not pkg.furniture_tag.is_empty():
-		_sit_down(pkg, feet)
+			_steer(puppet, dest, _delta)
+		elif puppet == null and _npc._current_target_point == null:
+			# No puppet (off-scene or not spawned yet): walk the entity itself
+			# so the actor is where its day says when the player arrives.
+			_forget_steering()
+			entity.position = entity.position.move_toward(dest, _npc._walk_speed * _delta)
+	else:
+		_forget_steering()
+		if not pkg.furniture_tag.is_empty():
+			_sit_down(pkg, feet)
+
+
+## Path the puppet only when the destination changes (or periodically), not
+## every frame: each set_movement_target call triggers a new path query.
+func _steer(puppet:Node, dest:Vector3, delta:float) -> void:
+	_resteer_elapsed += delta
+	if is_instance_valid(_steered_puppet) and puppet == _steered_puppet \
+			and _steered_to.distance_to(dest) <= RETARGET_DISTANCE \
+			and _resteer_elapsed < RESTEER_INTERVAL:
+		return
+	puppet.call("set_movement_target", dest)
+	_steered_puppet = puppet
+	_steered_to = dest
+	_resteer_elapsed = 0.0
+
+
+func _forget_steering() -> void:
+	_steered_puppet = null
+	_resteer_elapsed = 0.0
 
 
 ## Companion-follow outranks packages: on-duty followers ignore their day.
@@ -127,6 +162,9 @@ func _sit_down(pkg: AIPackage, feet: Vector3) -> void:
 
 var _seated_where: Furniture
 var _last_pkg: AIPackage
+var _steered_puppet: Node
+var _steered_to := Vector3.ZERO
+var _resteer_elapsed := 0.0
 
 
 func _feet_position(entity: SKEntity) -> Vector3:

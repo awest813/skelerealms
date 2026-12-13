@@ -56,7 +56,7 @@ var in_combat:bool:
 var _current_target_point:NavPoint:
 	set(val):
 		_current_target_point = val
-		if _puppet:
+		if _puppet and val:
 			_puppet.set_movement_target(val.position)
 	get:
 		return _current_target_point
@@ -224,6 +224,9 @@ func _ready() -> void:
 			_puppet = x as NPCPuppet
 			if _goap_component and _puppet:
 				_goap_component._agent = _puppet.navigation_agent
+			# A puppet spawned mid-route resumes walking toward the current point.
+			if _puppet and _current_target_point:
+				_puppet.set_movement_target(_current_target_point.position)
 			)
 		_puppet_component.despawned_puppet.connect(func():
 			_puppet = null
@@ -269,12 +272,9 @@ func _process(delta: float) -> void:
 	if _current_target_point:
 		if parent_entity.in_scene:
 			if _puppet and _puppet.target_reached: # If puppet reached target
-				_next_point()
+				_advance_path()
 		else: # If not in scene, move between points.
-			if parent_entity.position.distance_to(_current_target_point.position) < _path_follow_end_distance: # if reached point
-				_next_point() # get next point
-				parent_entity.world = _current_target_point.world # set world
-			parent_entity.position = parent_entity.position.move_toward(_current_target_point.position, delta * _walk_speed) # move towards position
+			_follow_path_off_scene(delta)
 	
 	var seen_this_frame:Dictionary = {}
 	if _puppet:
@@ -385,6 +385,32 @@ func set_destination(dest:NavPoint) -> void:
 	_next_point()
 
 
+## Off-scene path following: walk toward the current point in world space and
+## step through doors instantly (the two sides of a door live in different
+## worlds, so walking between them would cross coordinate spaces).
+func _follow_path_off_scene(delta:float) -> void:
+	var target := _current_target_point
+	if target.world != parent_entity.world:
+		parent_entity.world = target.world
+		parent_entity.position = target.position
+	var step := delta * _walk_speed
+	if parent_entity.position.distance_to(target.position) <= maxf(_path_follow_end_distance, step):
+		parent_entity.position = target.position
+		_advance_path()
+	else:
+		parent_entity.position = parent_entity.position.move_toward(target.position, step)
+
+
+## The current point was reached: move on to the next one, or finish the route.
+func _advance_path() -> void:
+	if _path.is_empty():
+		_current_target_point = null
+		_doors_in_path.clear()
+		destination_reached.emit()
+		return
+	_next_point()
+
+
 ## Make the npc go to the next point in its path
 func _next_point() -> void:
 	# return early if the path has no elements
@@ -400,9 +426,12 @@ func _next_point() -> void:
 		var next_door:int = _doors_in_path[0] # get next door
 		if _path[next_door].position.distance_to(parent_entity.position) < ProjectSettings.get_setting("skelerealms/actor_fade_distance"):
 			# if the next door is close enough, just go to it next because it will look awkward following the path
-			# skip all until door
-			for i in range(next_door): # this will make the target point the door
-				_current_target_point = _pop_path()
+			# skip all until door: pop up to and including the door point so
+			# the door itself becomes the target.
+			var door_point:NavPoint = null
+			for i in range(next_door + 1):
+				door_point = _pop_path()
+			_current_target_point = door_point
 			# Interact with the nearest door to teleport the NPC through it
 			_interact_with_nearest_door(parent_entity.position)
 			return
@@ -414,6 +443,9 @@ func _next_point() -> void:
 			_path.clear()
 			_doors_in_path.clear()
 			return
+	# The door or destination is still far away: follow the path point by
+	# point rather than stalling on the point we already reached.
+	_current_target_point = _pop_path()
 
 
 ## Gets the length of a slice of the path in meters. Doors are considered to be 0 distance, since they are different sides of the same object, at least theoretically.
@@ -431,9 +463,11 @@ func _get_path_length(slice:Array[NavPoint]) -> float:
 
 ## Pop the next path value. Also shifts [member _doors_in_path] to match that.
 func _pop_path() -> NavPoint:
-	_doors_in_path = _doors_in_path\
+	# shift doors forward and remove ones that have passed (assign keeps the
+	# Array[int] type; map() returns an untyped Array)
+	_doors_in_path.assign(_doors_in_path\
 						.map(func(x:int): return x-1)\
-						.filter(func(x:int): return x >= 0) # shift doors forward and remove ines that have passed
+						.filter(func(x:int): return x >= 0))
 	return _path.pop_front() # may be reversed, i dont remember
 
 
@@ -478,6 +512,8 @@ func _find_doors_in_scene() -> Array[Door]:
 
 ## Recursively collect [Door] nodes under [param root].
 func _collect_doors(root: Node, out: Array[Door]) -> void:
+	if root == null: # no current scene (scene change in progress, tool runs)
+		return
 	if root is Door:
 		out.append(root)
 	for child in root.get_children():
@@ -534,9 +570,12 @@ func _calculate_new_schedule() -> void:
 				_current_schedule_event.attach_npc(self)
 			_current_schedule_event.on_event_started()
 			schedule_updated.emit(_current_schedule_event)
-	else:
-		# Else we have no schewdule for this time period
+	elif _current_schedule_event:
+		# No schedule covers this time period: end the previous event so its
+		# objectives (idle points, sandboxing) are released, then report once.
+		var ended = _current_schedule_event
 		_current_schedule_event = null
+		ended.on_event_ended()
 		schedule_updated.emit(null)
 
 

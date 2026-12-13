@@ -88,7 +88,12 @@ func calculate_path(start:NavPoint, end:NavPoint) -> Array[NavPoint]:
 	in_open[start_node] = true
 	
 	while not heap.is_empty():
-		var current:NavNode = _heap_pop(heap)[1]
+		var entry:Array = _heap_pop(heap)
+		var current:NavNode = entry[1]
+		# Lazy deletion: a node re-pushed with a better score leaves a stale
+		# entry behind; skip it (and anything already expanded).
+		if closed_set.has(current) or float(entry[0]) > float(f_score[current]):
+			continue
 		if current == end_node:
 			return _reconstruct_path(came_from, current)
 		in_open.erase(current)
@@ -106,10 +111,10 @@ func calculate_path(start:NavPoint, end:NavPoint) -> Array[NavPoint]:
 				g_score[c] = tentative_g
 				
 				f_score[c] = _heuristic(c, end_node) + tentative_g
-				
-				if not in_open.has(c):
-					_heap_push(heap, f_score[c], c)
-					in_open[c] = true
+				# Push on every improvement (not only first discovery) so the
+				# heap orders by the current score, not the first one found.
+				_heap_push(heap, f_score[c], c)
+				in_open[c] = true
 		
 		closed_set[current] = true
 	
@@ -172,8 +177,10 @@ func _heuristic(a: NavNode, end:NavNode) -> float:
 	# doing the heuristic in this way turns the AStar into Dijkstra unless the nodes are in the same world.
 	# this is because, since the worlds are not really euclidean in relation to eachother, it's impossible to find accurate heuristic distances. So we just don't.
 	# if we find this too inaccurate, we could keep track of connections between worlds and calculate out heuristics by measuring from door to door. But that's hard.
+	# Zero (not a large constant) keeps the heuristic admissible: a constant
+	# overestimates the remaining cost near a door and yields longer routes.
 	if not a.world == end.world:
-		return 1000
+		return 0.0
 	else:
 		# World-unit distance is admissible against edge costs in the same units.
 		return a.position.distance_to(end.position)
@@ -211,131 +218,88 @@ func _find_node_for_portal(portal: NetworkPortal) -> NavNode:
 	return null
 
 
-## Recursive descent for the nearest point algorithm.
-func _walk_down(n:NavNode, goal:NavPoint, current_closest:NavNode) -> NavNode:
-	# set current closest to this if the distance to goal is smaller
-	if  n.position.distance_squared_to(goal.position) < current_closest.position.distance_squared_to(goal.position):
-		current_closest = n
-	# if no children, return current closest
-	if not n.left_child and not n.right_child:
-		return current_closest
-	# make binary decision
-	var is_left:bool = goal.position[n.dimension] < n.position[n.dimension]
-	if is_left and n.left_child:
-		return _walk_down(n.left_child, goal, current_closest)
-	elif not is_left and n.right_child:
-		return _walk_down(n.right_child, goal, current_closest)
-	# if there's no child in the selected direction, return current closest
-	else:
-		return current_closest
-
-
-
-## Find the nav node closest to a given point.
+## Find the nav node closest to a given point (exact k-d tree search).
 func nearest_point(pt:NavPoint) -> NavNode:
 	if not worlds.has(pt.world):
 		return null
-	
 	var world_node:NavWorld = worlds[pt.world]
 	if not world_node.root:
 		return null
-	var root = world_node.root
-	var current_closest:NavNode = root # root by default
-	# walk down initially
-	current_closest = _walk_down(root, pt, current_closest) # walk down the tree initially
-	#walk back up the tree, searching other branches if necessary
-	var walking_node:NavNode = current_closest
-	while walking_node.parent_node is NavNode:
-		var p = walking_node.parent_node as NavNode
-		# Recursively search the other side of the splitting hyperplane if the distance between the query point and the splitting hyperplane is less than the distance between the query point and the closest node found so far
-		if abs(p.position[p.dimension] - pt.position[p.dimension]) < pt.position.distance_to(current_closest.position):
-			if p.left_child == walking_node and p.right_child:
-				current_closest = _walk_down(p.right_child, pt, current_closest)
-			elif p.right_child == walking_node and p.left_child:
-				current_closest = _walk_down(p.left_child, pt, current_closest)
-		walking_node = p
-	
-	return current_closest
+	return nearest_in_tree(world_node.root, pt.position)
+
+
+## Exact nearest-neighbour search over a k-d tree rooted at [param root].
+## Iterative (explicit stack) so deep or lopsided trees cannot overflow the
+## script call stack; the far side of a split is only visited when the
+## splitting plane is closer than the best match so far.
+static func nearest_in_tree(root:NavNode, goal:Vector3) -> NavNode:
+	if root == null:
+		return null
+	var best:NavNode = null
+	var best_d2:float = INF
+	# Stack entries: [node, squared distance from goal to the node's region bound].
+	var stack:Array = [[root, 0.0]]
+	while not stack.is_empty():
+		var entry:Array = stack.pop_back()
+		var n:NavNode = entry[0]
+		if n == null or float(entry[1]) >= best_d2:
+			continue
+		var d2:float = n.position.distance_squared_to(goal)
+		if d2 < best_d2:
+			best_d2 = d2
+			best = n
+		var diff:float = goal[n.dimension] - n.position[n.dimension]
+		var near:NavNode = n.left_child if diff < 0.0 else n.right_child
+		var far:NavNode = n.right_child if diff < 0.0 else n.left_child
+		# Push far first so the near side is explored first.
+		if far:
+			stack.push_back([far, diff * diff])
+		if near:
+			stack.push_back([near, 0.0])
+	return best
+
+
+## Order [param positions] (by index) so that inserting them one by one into a
+## k-d tree yields a balanced tree: each subtree's median on its split axis
+## comes first. Sequential insertion of authored points (often laid out along
+## a road, i.e. already sorted) would otherwise build a linked list.
+static func balanced_insertion_order(positions:Array) -> Array[int]:
+	var order:Array[int] = []
+	var indices:Array = range(positions.size())
+	# Stack entries: [index slice, depth].
+	var stack:Array = [[indices, 0]]
+	while not stack.is_empty():
+		var entry:Array = stack.pop_back()
+		var slice:Array = entry[0]
+		var depth:int = entry[1]
+		if slice.is_empty():
+			continue
+		var axis:int = depth % 3
+		slice.sort_custom(func(a:int, b:int) -> bool:
+			return (positions[a] as Vector3)[axis] < (positions[b] as Vector3)[axis])
+		var mid:int = slice.size() / 2
+		# Equal coordinates go right in NavNode.add_nav_node, so pick the first
+		# of a run of equal values as the median to keep ties on the right.
+		while mid > 0 and is_equal_approx((positions[slice[mid - 1]] as Vector3)[axis], (positions[slice[mid]] as Vector3)[axis]):
+			mid -= 1
+		order.append(slice[mid])
+		stack.push_back([slice.slice(mid + 1), depth + 1])
+		stack.push_back([slice.slice(0, mid), depth + 1])
+	return order
 
 
 func construct_tree(points:Array[NavPoint]) -> void:
-	# this constructs a KD tree.
-	
-	# 1) sort into worlds
+	# Build one balanced k-d tree per world.
 	var sorted_points:Dictionary = {}
 	for n in points:
-		# if point world not already created:
 		if not sorted_points.has(n.world):
-			# create sort array
 			sorted_points[n.world] = []
-		sorted_points[n.world].append(n) # then append
-		
-	# 2) for each world, select median point from random selection of nodes and add to tree.
-	# the median is semi-important to try to make sure the tree isn't lopsided for faster and more accurate lookups.
+		sorted_points[n.world].append(n)
 	for w in sorted_points:
-		var median:NavPoint
-		# if >= 5 nodes in world, select random and find median
-		if sorted_points[w].size() >= 5:
-			# select 5 random points
-			var selected:Array[NavPoint] = (func():
-				var arr: Array[NavPoint] = []
-				for i in range(5):
-					arr.append(sorted_points[w].pick_random())
-				return arr
-			).call()
-			# Find median point
-			var middle_coords:Vector3 = selected.reduce(func(accum:Array, pt:NavPoint): # first we sum up the point coordinates
-				accum[0] += pt.position.x
-				accum[1] += pt.position.y
-				accum[2] += pt.position.z
-			).reduce(func(accum:Vector3, num:float): # then we divide each component
-				accum[0] = num / 5
-				accum[1] = num / 5
-				accum[2] = num / 5
-			)
-			# then we sort by distance to center point. using quared to avoid a sqrt. Sort descending.
-			selected.sort_custom(func(a:NavPoint, b:NavPoint): return middle_coords.distance_squared_to(a.position) > middle_coords.distance_squared_to(b.position))
-			median = selected.pop_back()
-		else: # else, accumulate all of them
-			var arr_size = sorted_points[w].size()
-			var middle_coords:Vector3 = sorted_points[w].reduce(func(accum:Array, pt:NavPoint): # first we sum up the point coordinates
-				accum[0] += pt.position.x
-				accum[1] += pt.position.y
-				accum[2] += pt.position.z
-			).reduce(func(accum:Vector3, num:float): # then we divide each component
-				accum[0] = num / arr_size
-				accum[1] = num / arr_size
-				accum[2] = num / arr_size
-			)
-			# then we sort by distance to center point. using quared to avoid a sqrt. Sort descending.
-			sorted_points[w].sort_custom(func(a:NavPoint, b:NavPoint): return middle_coords.distance_squared_to(a.position) > middle_coords.distance_squared_to(b.position))
-			median = sorted_points[w].pop_back()
-		# add median
-		add_point(median.world, median.position)
-	
-	# 3) for each world, add all the rest of the points, going by the median.
-	# A bit wasteful, maybe, As before, we want to keep the tree balanced.
-	for w in sorted_points:
-		var median:NavPoint
-		while not sorted_points[w].size() == 0: # while loop here, because 1) gdscript doesnt like you editing an array while looping through it, and we want to empty the array anyway
-			var arr_size = sorted_points[w].size()
-			var middle_coords:Vector3 = sorted_points[w].reduce(func(accum:Array, pt:NavPoint): # first we sum up the point coordinates
-				accum[0] += pt.position.x
-				accum[1] += pt.position.y
-				accum[2] += pt.position.z
-			).reduce(func(accum:Vector3, num:float): # then we divide each component
-				accum[0] = num / arr_size
-				accum[1] = num / arr_size
-				accum[2] = num / arr_size
-			)
-			# then we sort by distance to center point. using quared to avoid a sqrt. Sort descending.
-			sorted_points[w].sort_custom(func(a:NavPoint, b:NavPoint): return middle_coords.distance_squared_to(a.position) > middle_coords.distance_squared_to(b.position))
-			median = sorted_points[w].pop_back()
-			# add median
-			add_point(median.world, median.position)
-	
-	# Cache references to trees (worlds are now RefCounted, already in the worlds dictionary)
-	pass
+		var pts:Array = sorted_points[w]
+		var positions:Array = pts.map(func(p:NavPoint) -> Vector3: return p.position)
+		for i in balanced_insertion_order(positions):
+			add_point(w, positions[i])
 
 
 ## Add a point to the tree
@@ -371,7 +335,11 @@ func _load_from_networks(data:Dictionary) -> void:
 		portals.append_array(data[world].portals)
 		portal_edges.append_array(data[world].portal_edges)
 		
-		for point in data[world].points:
+		# Insert in median-split order so the k-d tree stays balanced.
+		var world_points:Array = data[world].points
+		var positions:Array = world_points.map(func(p) -> Vector3: return p.position)
+		for i in balanced_insertion_order(positions):
+			var point = world_points[i]
 			var node = add_point(world, point.position)
 			added_nodes[point] = node
 			# Register in lookup table for connection persistence

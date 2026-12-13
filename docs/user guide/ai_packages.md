@@ -8,9 +8,12 @@ furniture. Schedules keep handling scripted sequences — packages own the
 unscripted day.
 
 Precedence, highest first: combat/busy > companion-follow > packages >
-schedules. The movement module writes puppet targets every tick while its
-package is active; when nothing is valid it goes quiet and schedules flow
-again.
+schedules. While its package is active, the movement module paths the puppet
+when the destination moves more than 0.25 m, and otherwise re-issues it about
+once a second (not every frame: every call is a new navigation query). An NPC
+with no puppet (off-scene, or not spawned yet) walks its entity position toward
+the target at `_walk_speed` unless a schedule route owns movement. When nothing
+is valid the module goes quiet and schedules flow again.
 
 ## Defining a package
 

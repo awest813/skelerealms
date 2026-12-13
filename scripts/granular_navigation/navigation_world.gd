@@ -31,4 +31,4 @@ func get_closest_point(pos:Vector3) -> NavNode:
 	if not root:
 		return null
 	else:
-		return root.get_closest_point(pos)
+		return NavMaster.nearest_in_tree(root, pos)

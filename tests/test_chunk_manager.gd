@@ -465,3 +465,23 @@ func test_get_all_chunks() -> void:
 	# Every chunk returned by get_loaded_chunks must appear in get_all_chunks.
 	for c: SKChunk in mgr.get_loaded_chunks():
 		assert_true(all_chunks.has(c), "get_all_chunks must contain every loaded chunk.")
+
+
+class _SlowSource extends SKChunkSource:
+	var frames: int = 3
+	func load_chunk(coords: Vector2i, _cancelled: SKCancelToken = null) -> Variant:
+		for i in frames:
+			await Engine.get_main_loop().process_frame
+		return {"coords_x": coords.x, "coords_y": coords.y}
+
+
+func test_per_frame_updates_do_not_starve_mounting() -> void:
+	var adp := _TestAdapter.new()
+	var mgr := _make_manager(_SlowSource.new(), adp)
+	# Streamers call update() every frame without awaiting it; loads that take
+	# several frames must still mount once the origin stops changing.
+	for i in 30:
+		mgr.update(Vector3(120, 0, 160))
+		await get_tree().process_frame
+	assert_eq(mgr.get_mounted_chunks().size(), 9,
+		"A stationary origin updated every frame should mount its active chunks")

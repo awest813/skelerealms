@@ -2,6 +2,12 @@
 
 Skelerealms' NPCs are easily the most complex (and bug-prone - please report any bugs) part of the entire framework. They bring together a number of other complex systems (AI Modules, GOAP, Schedules, Covens, Navigation, Perception) into one entity. You can skip this entire systme and roll your own if you want to. NPCs are a blank slate, and don't do much on their own: their behavior is defined entirely by AI Modules and other systems.  
 
+## Movement and sight
+
+- `DefaultMovementModule` steers on the horizontal plane, applies project gravity while airborne (`use_gravity`; disable it for scenes with a navmesh but no floor collision) and turns the puppet toward where it is walking (`turn_speed`), so its eyes face its path.
+- `EyesPerception` ignores its own body's collider when casting sight rays. Its `Probe` child (`light_probe.tscn`) is optional: without one, targets count as fully lit. Overlapping perception sweeps are skipped, not stacked.
+- `LightEstimation` serializes requests and moves its SubViewport cameras to the sample point; a SubViewport breaks the 3D transform chain. A camera's cull mask also culls lights, so only lights on a layer in the probe's `light_layers` mask (default layer 1) reach it. Geometry on those layers within about 0.13 m of the sample point is also visible to the probe. With no renderer (headless) it reports fully lit. Perception samples light at the target's bounds centre.
+
 The component itself offers a number of flags and settings that may define its behavior:  
 
 ## Flags

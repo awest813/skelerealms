@@ -55,7 +55,10 @@ func is_in_between(from:Timestamp, to:Timestamp) -> bool:
 	var start := _compare_value(from, mask)
 	var end := _compare_value(to, mask)
 	var current := _compare_value(self, mask)
-	if start <= end:
+	if start == end:
+		# Equal bounds (e.g. 00:00 -> 00:00) mean "the whole cycle", not "never".
+		return true
+	if start < end:
 		return start <= current and current < end
 	# Overnight/end-of-week wrap: e.g. 22:00 -> 06:00.
 	return current >= start or current < end

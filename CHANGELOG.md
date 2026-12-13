@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### NPC AI, schedules, navigation, lighting and chunks audit
+
+- Fixed: `LightEstimation` read 0 everywhere. Its cameras' cull mask (layers
+  10–20) also culled every light on the default layer, and its cameras live
+  inside SubViewports, which do not inherit the probe transform, so it sampled
+  the world origin. The new `light_layers` mask (default layer 1) is added to
+  the camera masks; a rendered check now reads 0.61 in sun and 0.00 under a roof.
+  Concurrent requests no longer move the probe mid-render, and a headless
+  renderer reports fully lit instead of crashing on a null image.
+- Fixed: `EyesPerception` without a light probe never perceived anything; it now
+  treats targets as lit. Sight and coverage rays exclude the viewer's own body,
+  `get_thing_under_sight()` measures range from the eyes' global position,
+  light is sampled at the target's bounds centre rather than its feet,
+  coverage AABBs respect target rotation/scale, and slow sweeps no longer stack.
+- Fixed: NPC routes containing a door raised a script error (`Array[int]`
+  assignment) and targeted the point before the door instead of the door.
+  In-scene routes whose door or destination was far away stalled forever.
+  Off-scene NPCs crossing a door walked across coordinate spaces; they now step
+  through. `destination_reached` is emitted, the target is cleared on arrival,
+  clearing it no longer crashes, and a puppet spawned mid-route resumes walking.
+- Fixed: leaving every schedule window never called `on_event_ended()` (a
+  `SandboxSchedule` idle objective leaked) and emitted `schedule_updated(null)`
+  every minute. Equal window bounds (00:00 → 00:00) now mean all day.
+- Fixed: `PackageMovementModule` re-pathed the puppet every frame; it now paths
+  on destination changes and about once a second. Off-scene NPCs walk toward
+  their package targets.
+- `DefaultMovementModule` steers horizontally, applies gravity (`use_gravity`)
+  and turns the puppet to face its movement (`turn_speed`).
+- Granular navigation: A* re-pushes improved open nodes (stale heap order could
+  return a costlier route), the cross-world heuristic is zero instead of an
+  inadmissible 1000, `nearest_point()` is an exact iterative search, networks
+  build balanced KD-trees, and the broken unused `construct_tree()` works.
+- `SKEnvironmentController` gains `continuous` (smooth per-frame sun instead of
+  2 s steps), re-applies after a save loads, and clamps the minute fraction;
+  `day_progress_for()` is exposed for tests.
+- Chunk manager: added a regression test that per-frame `update()` calls with
+  multi-frame loads still mount (they do).
+
 ### Example game readiness
 
 - Added a title screen (`launcher.tscn`, now the run scene) listing all seven
