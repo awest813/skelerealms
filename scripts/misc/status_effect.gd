@@ -41,6 +41,12 @@ func on_start_effect(target: StatusEffectHost) -> void:
 	pass
 
 
+## Called when the effect is applied again while already active. The default
+## does nothing; [TimedStatusEffect] refreshes its duration.
+func on_reapply(target: StatusEffectHost) -> void:
+	pass
+
+
 ## Called when the effect ends.
 func on_end_effect(target: StatusEffectHost) -> void:
 	pass

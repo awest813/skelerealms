@@ -17,6 +17,14 @@ an effect unregisters it before calling `on_end_effect()`, allowing safe removal
 or reapplication from callbacks. Effects removed by another effect are not ticked
 again later in the same frame.
 
+`add_effect` returns whether the effect is active afterwards (false when an
+incompatibility blocked it). Applying an effect that is already active calls its
+`on_reapply(host)` hook instead of adding a second copy. The host emits
+`effect_added`, `effect_reapplied` and `effect_removed`, and offers
+`get_effect`, `get_effects_with_tag`, `remove_effects_with_tag` (e.g. a cure
+potion) and `clear_effects`. `EffectsComponent` passes through `has_effect`,
+`has_effect_with_tag` and `remove_effects_with_tag`.
+
 ## Timed effects
 
 `TimedStatusEffect` supplies `duration`, `remaining`, expiry and saved timer state.
@@ -30,6 +38,10 @@ extends TimedStatusEffect
 func on_effect_tick(delta:float, host:StatusEffectHost) -> void:
     host.send_message(&"change_health", [health_per_second * delta])
 ```
+
+Re-applying a timed effect follows `reapply_mode`: `Refresh` (default) resets
+the timer to the full `duration`, `Extend` adds another `duration` up to
+`max_duration`, and `Ignore` leaves the timer alone.
 
 With `EffectsComponent`, this message reaches the actor's `VitalsComponent`.
 The final tick is capped to the effect's remaining duration, preventing a long

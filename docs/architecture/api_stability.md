@@ -65,6 +65,8 @@ If a method or class is not listed below, treat it as **Internal**.
   - `punish_crimes(coven: StringName)`
   - `max_crime_severity(id, coven) -> int`
   - `bounty_for_coven(id, coven) -> int`
+  - `total_bounty`, `covens_wanting`, `punish_crimes_of`, `pay_bounty`,
+    static `bounty_for_severity` (1.7)
   - Signals: `crime_committed`, `crimes_against_covens_updated`
 
 - `QuestSystem`
@@ -145,6 +147,9 @@ pin the plugin version you developed against.
     `on_restore_effect`, `on_discard_effect`; `TimedStatusEffect` duration,
     remaining time and `on_effect_tick`.
   - `EffectsComponent` / `StatusEffectHost` save/load contracts.
+  - `StatusEffect.on_reapply`, `TimedStatusEffect.reapply_mode`/`max_duration`,
+    host signals `effect_added`/`effect_reapplied`/`effect_removed` and tag
+    helpers (1.7).
   - `CombatAction.validate`, `CombatStateMachine.initialize`, `execute_action`,
     `can_act`, `die`, `synchronize_after_load`, stagger and combo entry points.
   - `CombatProjectile` configuration, `launch`, `impacted`, `expired`; projectiles

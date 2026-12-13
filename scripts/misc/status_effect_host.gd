@@ -13,6 +13,12 @@ var tag_map:Dictionary[StringName, Array] = {}
 ## This signal is listened to by a host's vessel (by default, [class EffectsComponent] and [class EffectsObject]), which will relay the message to other nodes.
 ## THis is called from the effects if they want to make changes to the object they are attached to.
 signal message_broadcast(what:StringName, args:Array)
+## Emitted when a new effect instance is added (before its on_start_effect runs).
+signal effect_added(id:StringName)
+## Emitted when an active effect is applied again.
+signal effect_reapplied(id:StringName)
+## Emitted after an effect is removed and its on_end_effect has run.
+signal effect_removed(id:StringName)
 
 
 func _process(delta: float) -> void:
@@ -27,21 +33,26 @@ func _process(delta: float) -> void:
 
 ## Add an effect to this host. It will scan the registered effects (See [member SkeleRealmsGlobal.status_effects]) and add the registered effect.
 ## It will also resolve all tag conflicts as well. If it cannot add the effect due to a tag conflict, or if it already has that effect, it will silently fail. If no effect is found in the database,
-## it will push an error.
-func add_effect(what:StringName) -> void:
+## it will push an error. Re-applying an active effect calls [method StatusEffect.on_reapply]
+## (timed effects refresh their duration by default) and emits [signal effect_reapplied].
+## Returns true if the effect is active after the call.
+func add_effect(what:StringName) -> bool:
 	# check if has already
 	if effects.has(what):
-		return
+		effects[what].on_reapply(self)
+		if effects.has(what):
+			effect_reapplied.emit(what)
+		return effects.has(what)
 	
 	if SkeleRealmsGlobal.status_effects.get(what) is StatusEffect:
 		var ne:StatusEffect = (SkeleRealmsGlobal.status_effects[what] as StatusEffect).duplicate(true)
 		# Check incompatibilities
 		for x:StringName in ne.incompatible:
 			if effects.has(x):
-				return
+				return false
 		for x:StringName in ne.incompatible_tags:
 			if tag_map.has(x) and not tag_map[x].is_empty():
-				return
+				return false
 		# Check negates
 		for x:StringName in ne.negates:
 			if effects.has(x):
@@ -60,9 +71,11 @@ func add_effect(what:StringName) -> void:
 				tag_map[tag] = []
 			if not tag_map[tag].has(ne):
 				tag_map[tag].append(ne)
+		effect_added.emit(what)
 		ne.on_start_effect(self)
-	else:
-		push_error("No status effect \"%s\" registered." % what)
+		return effects.get(what) == ne
+	push_error("No status effect \"%s\" registered." % what)
+	return false
 
 
 ## Remove an effect by its name. If there is no effect by this name, it will silently fail.
@@ -78,6 +91,7 @@ func remove_effect(e:StringName) -> void:
 			if tag_map[t].is_empty():
 				tag_map.erase(t)
 	to_remove.on_end_effect(self)
+	effect_removed.emit(e)
 
 
 ## Serialize stable registry IDs plus per-instance runtime state.
@@ -146,3 +160,29 @@ func has_effect_with_tag(tag:StringName) -> bool:
 
 func has_effect(effect:StringName) -> bool:
 	return effects.has(effect)
+
+
+## The active instance registered under [param id], or null.
+func get_effect(id:StringName) -> StatusEffect:
+	return effects.get(id)
+
+
+## IDs of the active effects carrying [param tag].
+func get_effects_with_tag(tag:StringName) -> Array[StringName]:
+	var out:Array[StringName] = []
+	for id:StringName in effects:
+		if tag in effects[id].tags: out.append(id)
+	return out
+
+
+## Remove every active effect with [param tag]. Returns how many were removed.
+func remove_effects_with_tag(tag:StringName) -> int:
+	var ids := get_effects_with_tag(tag)
+	for id in ids: remove_effect(id)
+	return ids.size()
+
+
+## Remove every active effect (running on_end_effect for each).
+func clear_effects() -> void:
+	for id:StringName in effects.keys():
+		remove_effect(id)

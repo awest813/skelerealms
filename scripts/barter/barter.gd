@@ -55,6 +55,8 @@ func haggle(skill_factor:float = 0.5) -> bool:
 	var tolerance:float = 0.1 # default if no shop
 	if _current_shop:
 		tolerance = _current_shop.haggle_tolerance
+	# Never let a misconfigured vendor give items away (or pay to sell them).
+	tolerance = clampf(tolerance, 0.0, 0.95) if is_finite(tolerance) else 0.0
 	
 	if tolerance <= 0.0:
 		haggle_failed.emit()

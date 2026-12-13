@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Framework audit
+
+- Status effects:
+  - Re-applying an active effect now calls the new `StatusEffect.on_reapply`
+    hook. Timed effects refresh their duration by default; `reapply_mode`
+    also offers Extend (capped by `max_duration`) and Ignore. Previously a
+    second application was silently dropped, so a fresh poison never
+    restarted its timer.
+  - `add_effect` returns whether the effect is active afterwards.
+  - New host signals `effect_added`, `effect_reapplied` and `effect_removed`.
+  - New helpers `get_effect`, `get_effects_with_tag`,
+    `remove_effects_with_tag` and `clear_effects`. `EffectsComponent` gains
+    `has_effect`, `has_effect_with_tag` and `remove_effects_with_tag`.
+- Crime:
+  - Fixed: a crime reported again in a later frame (a second witness) was
+    recorded, and charged, twice.
+  - Fixed: crime severities missing from the bounty table carried no bounty.
+    They now use the nearest lower listed severity.
+  - Witnesses are no longer duplicated, and `reset_data` clears the queue.
+  - New: `total_bounty`, `covens_wanting`, `punish_crimes_of` (clears one
+    perpetrator only) and `pay_bounty` (all or nothing).
+- Companions: dead NPCs cannot be recruited, and FRACTURED companions refuse
+  to rejoin until their affinity recovers (`refuse_fractured`). New
+  `can_recruit` returns the reason.
+- Attributes:
+  - Fixed: `save()` returned the live dictionary, so later changes rewrote
+    the snapshot.
+  - Fixed: whole numbers reloaded from JSON as floats.
+  - New: `get_attribute`, `set_attribute`, `modify_attribute`,
+    `get_effective_attribute` (perk stat `attr_<name>`) and the
+    `attribute_changed` signal.
+- Barter: haggle tolerance is clamped to 0–0.95, so a misconfigured vendor
+  can no longer haggle prices to zero or below.
+- Lifecycle:
+  - `GOAPComponent` now runs the base component `_ready`, so it receives
+    scene enter/exit hooks.
+  - A component placed outside an entity no longer crashes in `_ready`.
+
 ### Loot, corpse looting and crafting
 
 - Corpse looting: `LootDropComponent.mode = KEEP_ON_BODY` turns a dead body

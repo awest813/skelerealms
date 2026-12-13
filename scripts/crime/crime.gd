@@ -46,7 +46,9 @@ static func deserialize(data:Dictionary) -> Crime:
 		str(data.get("victim", "")),
 	)
 	for witness: Variant in data.get("witnesses", []):
-		crime.witnesses.append(StringName(witness))
+		var w := StringName(str(witness))
+		if w != &"" and not crime.witnesses.has(w):
+			crime.witnesses.append(w)
 	return crime
 
 

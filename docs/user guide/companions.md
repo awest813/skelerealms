@@ -26,12 +26,16 @@ No template changes are required — companions are opt-in per entity.
 ## Roster and orders
 
 ```gdscript
-CompanionSystem.recruit(&"lydia")          # false when the party is full
+CompanionSystem.recruit(&"lydia")          # false when it cannot join
+CompanionSystem.can_recruit(&"lydia")      # "" or "unknown"/"dead"/"fractured"/"party_full"
 CompanionSystem.dismiss(&"lydia")          # true = send home when set
 CompanionSystem.set_following(&"lydia", false)  # wait here
 CompanionSystem.get_party()                # Array of recruited ref-IDs
 CompanionSystem.max_party_size = 2         # party cap, false on overflow
 ```
+
+Dead NPCs never join. With `CompanionSystem.refuse_fractured` (default on), a
+companion whose affinity is FRACTURED will not rejoin until it recovers.
 
 Following companions steer their puppet toward `GameInfo.world_origin`
 (the player anchor), yield while busy or in combat, and teleport beside the

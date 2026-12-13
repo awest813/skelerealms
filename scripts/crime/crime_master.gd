@@ -48,8 +48,11 @@ func punish_crimes(coven:StringName) -> void:
 ## [annotation @rpc] — any peer can report witnessing a crime; server processes it.
 @rpc("any_peer", "call_local", "reliable")
 func add_crime(crime:Crime, witness:StringName) -> void:
+	if crime == null:
+		return
 	crime_queue[crime] = true
-	crime.witnesses.append(witness)
+	if witness != &"" and not crime.witnesses.has(witness):
+		crime.witnesses.append(witness)
 
 
 func _process(_delta: float) -> void:
@@ -84,6 +87,10 @@ func _process_crime_queue() -> void:
 					continue
 
 				if crimes.has(coven):
+					# A crime reported again in a later frame (another witness)
+					# must not be recorded - and charged - twice.
+					if crimes[coven]["unpunished"].has(crime) or crimes[coven]["punished"].has(crime):
+						continue
 					crimes[coven]["unpunished"].append(crime)
 				else: # if coven doesnt have crimes against it, initialize table
 					crimes[coven] = {
@@ -115,7 +122,81 @@ func bounty_for_coven(id:StringName, coven:StringName) -> int:
 		ba = SkeleRealmsGlobal.config.bounty_amounts
 	return crimes[coven]["unpunished"]\
 		.filter(func(x:Crime): return x.perpetrator == id)\
-		.reduce(func(sum:int, x:Crime): return sum + ba.get(x.severity, 0), 0)
+		.reduce(func(sum:int, x:Crime): return sum + bounty_for_severity(x.severity, ba), 0)
+
+
+## Bounty for one crime of [param severity]. Severities missing from the table
+## use the nearest lower listed severity, so custom crimes are never free.
+static func bounty_for_severity(severity:int, table:Dictionary = bounty_amount) -> int:
+	if table.has(severity):
+		return int(table[severity])
+	var best_key := -1
+	for k in table:
+		var ki := int(k)
+		if ki <= severity and ki > best_key:
+			best_key = ki
+	if best_key < 0:
+		return 0
+	for k in table:
+		if int(k) == best_key:
+			return int(table[k])
+	return 0
+
+
+## Total unpunished bounty on [param id] across every coven.
+func total_bounty(id:StringName) -> int:
+	var total := 0
+	for coven:StringName in crimes:
+		total += bounty_for_coven(id, coven)
+	return total
+
+
+## Covens that currently hold an unpunished crime by [param id].
+func covens_wanting(id:StringName) -> Array[StringName]:
+	var out:Array[StringName] = []
+	for coven:StringName in crimes:
+		for c:Crime in crimes[coven]["unpunished"]:
+			if c.perpetrator == id:
+				out.append(coven)
+				break
+	return out
+
+
+## Mark only [param id]'s unpunished crimes against [param coven] as punished
+## (paid bounty, served jail time). Returns how many crimes were cleared.
+func punish_crimes_of(id:StringName, coven:StringName) -> int:
+	if not crimes.has(coven):
+		return 0
+	var keep:Array = []
+	var moved := 0
+	for c:Crime in crimes[coven]["unpunished"]:
+		if c.perpetrator == id:
+			crimes[coven]["punished"].append(c)
+			moved += 1
+		else:
+			keep.append(c)
+	if moved > 0:
+		crimes[coven]["unpunished"].clear()
+		crimes[coven]["unpunished"].append_array(keep)
+		crimes_against_covens_updated.emit([coven] as Array[StringName])
+	return moved
+
+
+## Pay [param id]'s bounty with [param coven] from [param inventory] in
+## [param currency]. Clears the crimes and returns true only if the full amount
+## could be paid.
+func pay_bounty(id:StringName, coven:StringName, inventory:InventoryComponent, currency:StringName = &"") -> bool:
+	var amount := bounty_for_coven(id, coven)
+	if amount <= 0:
+		punish_crimes_of(id, coven)
+		return true
+	if inventory == null:
+		return false
+	var cur := currency if currency != &"" else SkeleRealmsGlobal.get_default_currency()
+	if int(inventory.currencies.get(cur, 0)) < amount or not inventory.remove_money(amount, cur):
+		return false
+	punish_crimes_of(id, coven)
+	return true
 
 
 func save() -> Dictionary:
@@ -157,6 +238,7 @@ func load_data(data:Dictionary) -> void:
 
 func reset_data() -> void:
 	crimes = {}
+	crime_queue.clear()
 
 
 func _exit_tree() -> void:

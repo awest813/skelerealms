@@ -18,6 +18,8 @@ func _ready() -> void:
 		return 
 	
 	parent_entity = get_parent() as SKEntity
+	if parent_entity == null:
+		return
 	if not parent_entity.left_scene.is_connected(_on_exit_scene.bind()):
 		parent_entity.left_scene.connect(_on_exit_scene.bind())
 	if not parent_entity.entered_scene.is_connected(_on_enter_scene.bind()):

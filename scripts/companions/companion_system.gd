@@ -29,6 +29,9 @@ const LEVELS := ["FRACTURED", "WARY", "NEUTRAL", "TRUSTED", "SWORN"]
 
 ## Max simultaneously recruited companions. Games override per party design.
 var max_party_size: int = 2
+## When true, companions whose affinity is FRACTURED refuse to (re)join until
+## their affinity recovers, and dead NPCs can never be recruited.
+var refuse_fractured: bool = true
 
 
 ## Band name for an affinity value.
@@ -80,7 +83,8 @@ func recruit(ref_id: StringName) -> bool:
 		return false
 	if comp.recruited:
 		return true
-	if get_party().size() >= max_party_size:
+	var reason := can_recruit(ref_id)
+	if not reason.is_empty():
 		return false
 	var entity: SKEntity = comp.parent_entity
 	if comp.home_world.is_empty() and entity:
@@ -90,6 +94,26 @@ func recruit(ref_id: StringName) -> bool:
 	comp.following = true
 	companion_recruited.emit(ref_id)
 	return true
+
+
+## Why [param ref_id] cannot be recruited right now ("" when it can):
+## "unknown", "dead", "fractured" or "party_full". Already-recruited returns "".
+func can_recruit(ref_id: StringName) -> String:
+	var comp := get_companion(ref_id)
+	if comp == null:
+		return "unknown"
+	if comp.recruited:
+		return ""
+	var entity: SKEntity = comp.parent_entity
+	if entity and entity.has_component("VitalsComponent"):
+		var vitals := entity.get_component("VitalsComponent") as VitalsComponent
+		if vitals and vitals.is_dead:
+			return "dead"
+	if refuse_fractured and level_for(comp.affinity) == "FRACTURED":
+		return "fractured"
+	if get_party().size() >= max_party_size:
+		return "party_full"
+	return ""
 
 
 ## Dismiss back home when a home is set. Returns false when not recruited.

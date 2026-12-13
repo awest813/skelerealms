@@ -29,6 +29,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	super._ready()
 	_rebuild_action_cache()
 	for a:GOAPAction in _cached_actions:
 		a.entity = parent_entity

@@ -97,6 +97,25 @@ added at runtime is recreated when the save loads.
 - **Entity-owned**: taking it is not theft when one of the owner's covens
   regards the taker as friendly or better.
 
+## Bounties
+
+`CrimeMaster` records each reported crime once per coven, even when several
+witnesses report it in different frames. Bounties come from
+`SKConfig.bounty_amounts` (or `CrimeMaster.bounty_amount`). A severity missing
+from the table uses the nearest lower listed severity, so custom crime types
+always carry a bounty.
+
+```gdscript
+CrimeMaster.bounty_for_coven(&"player", &"guards")  # one coven
+CrimeMaster.total_bounty(&"player")                 # every coven
+CrimeMaster.covens_wanting(&"player")               # covens holding a bounty
+CrimeMaster.pay_bounty(&"player", &"guards", inv)   # pays in the default currency
+CrimeMaster.punish_crimes_of(&"player", &"guards")  # jail time: clears one perp only
+```
+
+`pay_bounty` charges the full amount or nothing. `punish_crimes(coven)` still
+clears every perpetrator's crimes against a coven.
+
 ## Dialogue
 
 The `faction_min`, `faction_member` and `faction_rank_min` conditions and the
