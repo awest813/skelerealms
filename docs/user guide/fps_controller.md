@@ -54,6 +54,7 @@ Add these to your project's **Input Map** (Project → Project Settings → Inpu
 | `sprint` | Left Shift |
 | `crouch` | Left Ctrl |
 | `interact` | E |
+| `look_left`, `look_right`, `look_up`, `look_down` *(optional)* | Right stick |
 
 ---
 
@@ -76,11 +77,62 @@ Assign the path to your `SKHUDShell` subclass in the Inspector, or leave it blan
 
 ## 5. Stamina during sprinting
 
-`FPSPlayerPuppet` automatically reads the `VitalsComponent` from the parent entity and drains `moxie` (stamina) while the player is sprinting. Tune the drain rate with the **Sprint Moxie Drain** export (units/second; set to `0` to disable).
+`FPSPlayerPuppet` reads the `VitalsComponent` from the parent entity and drains
+`moxie` (stamina) while the player sprints: only when actually moving on the
+ground, so holding Shift while standing or jumping costs nothing. Tune
+**Sprint Moxie Drain** (units/second; `0` disables) and **Jump Moxie Cost**
+(`0` = free jumps). The `sprint_cost` perk stat scales both.
 
-When the entity's `VitalsComponent.is_exhausted` is true, the puppet stops sprinting.
+Running out of stamina makes the player *winded*: `VitalsComponent.is_winded`
+stays true until stamina climbs back to `exhaustion_recovery` (default 25%)
+of its maximum. The puppet will not sprint or jump while winded, so sprint does
+not stutter on and off at an empty bar. `exhausted` emits once per exhaustion.
 
----
+`VitalsComponent` regeneration:
+
+| Export | Default | Description |
+|---|---|---|
+| `moxie_recharge_rate` / `will_recharge_rate` | 2 / 1 | Units per second. The `moxie_regen` / `will_regen` perk stats scale them. |
+| `moxie_regen_delay` / `will_regen_delay` | 0.75 / 0 | Seconds after a spend before regeneration starts. |
+| `exhaustion_recovery` | 0.25 | Fraction of max stamina that clears `is_winded`. |
+
+Use `vitals.spend_moxie(cost)` for dodges, power attacks and other stamina
+actions: it refuses (and spends nothing) when winded or short. The dead do not
+regenerate.
+
+## Camera
+
+The puppet owns pitch and applies camera feel on top of the player's look:
+
+| Export | Default | Description |
+|---|---|---|
+| `mouse_sensitivity`, `invert_y` | 0.25, off | Degrees per pixel. Mouse up looks up unless inverted. |
+| `max_pitch_degrees` | 89 | Pitch clamp. |
+| `stick_look_speed` | 160 | Degrees/second at full stick, read from `look_left/right/up/down` actions when the Input Map has them. |
+| `ads_sensitivity_multiplier` | 0.65 | Look sensitivity fully aimed. |
+| `base_fov`, `sprint_fov_boost` | camera FOV, 6 | Sprinting widens the view (not while aimed). |
+| `recoil_kick_degrees`, `recoil_return_speed` | 1.2, 9 | View climb per unit of weapon recoil, and how fast it settles. |
+| `damage_shake` | 1.5 | Screen shake from losing a full health bar at once (scaled by the hit). |
+| `camera_feel_enabled` | on | Off leaves the camera exactly where the look puts it. |
+
+Give the puppet your `WeaponController` so shots kick the view and ADS zooms it
+(by the weapon's `ads_fov_multiplier`):
+
+```gdscript
+puppet.weapon_controller = controller
+puppet.add_trauma(0.6)                  # explosion
+puppet.set_look(saved_yaw, saved_pitch) # restoring a save; clears recoil/shake
+var pitch := puppet.get_look_pitch()    # save this, not camera.rotation.x
+```
+
+Recoil is applied on the next frame, so the shot being fired leaves along the
+current aim; later shots follow the climb until it settles. Shake uses the
+camera's `h_offset`/`v_offset`, which move the picture without turning the
+camera, so it never disturbs aim. If a script turns the camera directly
+(`look_at`, an old loader writing `rotation.x`), the puppet adopts it as the
+new look: yaw moves onto the body and the view does not jump.
+`SKCameraFeel` holds the recoil/shake/FOV math on its own for custom
+controllers.
 
 ## 6. Footstep audio
 

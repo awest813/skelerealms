@@ -39,6 +39,12 @@ signal fired(action: CombatAction)
 signal dry_fired
 signal reload_started
 signal reload_finished
+## Emitted for each round loaded by a per-round reload
+## ([member WeaponDefinition.reload_per_round]).
+signal round_loaded
+## Emitted whenever ready or reserve ammunition changes (fire, reload,
+## unload, pickups for the equipped type, equip/unequip and load).
+signal ammo_changed(ready: int, reserve: int)
 signal condition_changed(value: float)
 signal jammed
 ## Restoring persistent state cancels controller trigger/aim transients.
@@ -99,8 +105,21 @@ func _ready() -> void:
 func link_inventory(inv: InventoryComponent) -> void:
 	if is_instance_valid(inventory) and inventory.removed_from_inventory.is_connected(_on_item_removed):
 		inventory.removed_from_inventory.disconnect(_on_item_removed)
+	if is_instance_valid(inventory) and inventory.ammo_changed.is_connected(_on_inventory_ammo_changed):
+		inventory.ammo_changed.disconnect(_on_inventory_ammo_changed)
 	inventory = inv
-	if is_instance_valid(inventory): inventory.removed_from_inventory.connect(_on_item_removed)
+	if is_instance_valid(inventory):
+		inventory.removed_from_inventory.connect(_on_item_removed)
+		inventory.ammo_changed.connect(_on_inventory_ammo_changed)
+
+
+func _on_inventory_ammo_changed(ammo_type: StringName, _total: int) -> void:
+	if equipped != null and equipped.ammo_type == ammo_type:
+		_emit_ammo()
+
+
+func _emit_ammo() -> void:
+	ammo_changed.emit(get_ready_ammo(), get_reserve_ammo())
 
 
 func _on_item_removed(id:String) -> void:
@@ -175,6 +194,7 @@ func equip_weapon(definition: WeaponDefinition, loaded: bool = true, item_ref:St
 	_persist_item_state()
 	dirty = true
 	weapon_equipped.emit(definition)
+	_emit_ammo()
 	return true
 
 
@@ -211,6 +231,7 @@ func unequip() -> void:
 	_equip_timer = 0.0
 	dirty = true
 	weapon_unequipped.emit()
+	_emit_ammo()
 
 
 ## Rounds ready to fire (magazine + chambered).
@@ -248,7 +269,47 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 		return added
 	reserve_ammo += amount
 	dirty = true
+	_emit_ammo()
 	return amount
+
+
+## Return the magazine (and chambered round) to reserve, e.g. before storing
+## the weapon or switching ammunition. Returns the rounds moved. Cancels a
+## reload in progress.
+func unload() -> int:
+	if equipped == null or not equipped.uses_ammo() or _firing or _reloading:
+		return 0
+	cancel_reload()
+	var rounds := get_ready_ammo()
+	if rounds <= 0:
+		return 0
+	_state_revision += 1
+	magazine_ammo = 0
+	chambered = false
+	if is_instance_valid(inventory):
+		var accepted := inventory.add_ammo(equipped.ammo_type, rounds)
+		if accepted < rounds:
+			# A full stack refuses the excess; keep it in the gun.
+			magazine_ammo = rounds - accepted
+			_rechamber()
+		rounds = accepted
+	else:
+		_reserve_ammo_fallback += rounds
+	_persist_item_state()
+	dirty = true
+	_emit_ammo()
+	return rounds
+
+
+## Rounds a shot of the equipped weapon consumes.
+func ammo_per_shot() -> int:
+	return maxi(equipped.ammo_per_shot, 1) if equipped else 1
+
+
+func _rechamber() -> void:
+	if not chambered and magazine_ammo > 0:
+		magazine_ammo -= 1
+		chambered = true
 
 
 ## Snapshot of everything needed to resolve and present a shot of
@@ -315,21 +376,26 @@ func try_fire() -> FireResult:
 	if _state == WeaponState.EQUIPPING:
 		return FireResult.EQUIPPING
 	if _state == WeaponState.RELOADING:
-		return FireResult.RELOADING
+		# Shell-by-shell reloads can be interrupted by a shot.
+		if equipped.reload_per_round and chambered and _shot_cooldown <= 0.0:
+			cancel_reload()
+		else:
+			return FireResult.RELOADING
 	if _shot_cooldown > 0.0:
 		return FireResult.COOLDOWN
 	if equipped.uses_condition() and condition <= 0.0:
 		return FireResult.BROKEN
-	if equipped.uses_ammo() and not chambered:
+	if equipped.uses_ammo() and (not chambered or get_ready_ammo() < ammo_per_shot()):
 		dry_fired.emit()
 		return FireResult.EMPTY
 	if not _can_pay_action(): return FireResult.UNAVAILABLE
 
 	if equipped.uses_ammo():
+		# The chambered round plus (per_shot - 1) from the magazine.
 		chambered = false
-		if equipped.has_magazine() and magazine_ammo > 0:
-			magazine_ammo -= 1
-			chambered = true
+		magazine_ammo -= ammo_per_shot() - 1
+		if equipped.has_magazine():
+			_rechamber()
 	# Commit all shot state before callbacks. A presentation callback may swap
 	# or unequip the weapon, but the released shot keeps its original context.
 	var definition := equipped
@@ -349,6 +415,8 @@ func try_fire() -> FireResult:
 		if released_condition <= 0: jammed.emit()
 	fired.emit(action)
 	_firing = false
+	if definition.uses_ammo() and definition == equipped:
+		_emit_ammo()
 	return FireResult.FIRED
 
 
@@ -386,6 +454,9 @@ func _complete_reload() -> void:
 	# Inventory emits ammo_changed during removal. A lifecycle change cancels
 	# this transfer and refunds the original inventory before touching a new gun.
 	_reloading = true
+	if equipped.reload_per_round and equipped.has_magazine():
+		_complete_round()
+		return
 	if equipped.has_magazine():
 		var need := equipped.magazine_size - magazine_ammo
 		var take := mini(need, get_reserve_ammo())
@@ -410,6 +481,33 @@ func _complete_reload() -> void:
 	_reloading = false
 	_persist_item_state()
 	dirty = true
+	reload_finished.emit()
+	_emit_ammo()
+
+
+## One step of a per-round reload: chamber first, then fill the magazine one
+## round per reload interval until full or out of reserve.
+func _complete_round() -> void:
+	var take := _take_reload_ammo(1) if get_reserve_ammo() > 0 else 0
+	if take < 0:
+		_reloading = false
+		return
+	if take > 0:
+		if not chambered:
+			chambered = true
+		else:
+			magazine_ammo += 1
+	_persist_item_state()
+	dirty = true
+	_reloading = false
+	if take > 0:
+		round_loaded.emit()
+		_emit_ammo()
+	if take > 0 and not is_ammo_full() and get_reserve_ammo() > 0 and _state == WeaponState.RELOADING:
+		_reload_timer += get_reload_time(equipped)
+		return
+	_state = WeaponState.READY
+	_reload_timer = 0.0
 	reload_finished.emit()
 
 
@@ -495,6 +593,7 @@ func load_data(data: Dictionary) -> void:
 	_normalize_state()
 	last_shot = {}
 	state_restored.emit()
+	_emit_ammo()
 	dirty = false
 
 

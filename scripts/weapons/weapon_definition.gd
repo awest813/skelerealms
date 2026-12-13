@@ -36,6 +36,13 @@ extends Resource
 @export var magazine_size: int = 0
 ## Seconds to reload.
 @export var reload_time: float = 1.5
+## Rounds consumed per shot (energy weapons, double-barrel volleys). A shot
+## needs this many ready rounds.
+@export var ammo_per_shot: int = 1
+## Load one round per [member reload_time] (shotgun tubes, revolvers, bows
+## with quivers) instead of a whole magazine. Pulling the trigger with a round
+## chambered interrupts the reload and fires.
+@export var reload_per_round: bool = false
 
 @export_category("Fire mode")
 ## How the trigger cycles shots.
@@ -64,6 +71,9 @@ enum FireMode {
 @export var pellets_per_shot: int = 1
 ## Seconds to transition into/out of aiming down sights.
 @export var ads_time: float = 0.2
+## Field of view multiplier while fully aimed (1.0 = no zoom, 0.3 = scope).
+## Read by [FPSPlayerPuppet].
+@export var ads_fov_multiplier: float = 0.7
 ## Seconds to equip/swap to this weapon.
 @export var equip_time: float = 0.4
 
@@ -160,6 +170,14 @@ func validate() -> Array[String]:
 			issues.append("negative_magazine_size")
 		if reload_time <= 0.0:
 			issues.append("nonpositive_reload_time")
+		if ammo_per_shot < 1:
+			issues.append("nonpositive_ammo_per_shot")
+		elif has_magazine() and ammo_per_shot > magazine_size + 1:
+			issues.append("ammo_per_shot_exceeds_capacity")
+		elif not has_magazine() and ammo_per_shot > 1:
+			issues.append("ammo_per_shot_exceeds_capacity")
+	if not is_finite(ads_fov_multiplier) or ads_fov_multiplier <= 0.0 or ads_fov_multiplier > 1.0:
+		issues.append("invalid_ads_fov_multiplier")
 	if shot_interval < 0.0:
 		issues.append("negative_shot_interval")
 	if fire_mode == FireMode.BURST and burst_count <= 0:

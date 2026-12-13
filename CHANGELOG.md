@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Stamina, ammo and camera
+
+- Stamina:
+  - Regeneration waits `moxie_regen_delay` (0.75 s) after a spend.
+    Previously it paused for a single frame.
+  - Running dry leaves the actor *winded* (`is_winded`) until stamina reaches
+    `exhaustion_recovery` (25%), so sprint no longer flickers on and off at
+    empty.
+  - New: `spend_moxie(cost)`; `tick_regen(delta)`; `moxie_regen` and
+    `will_regen` perk stats.
+- Fixed in `VitalsComponent`:
+  - `exhausted` and `drained` emitted on every regeneration tick until 1 point
+    came back. They now emit once.
+  - The dead regenerated stamina and will.
+  - Non-finite values could poison vitals.
+  - Loads did not clamp current values to their maximums or refresh the HUD.
+  - `hurt` was never emitted; it now fires on health loss.
+- `FPSPlayerPuppet` sprinting drains stamina only while moving on the ground.
+  New: `jump_moxie_cost`, `can_sprint()`, `sprint_cost` perk stat.
+- Camera:
+  - Fixed: mouse look was inverted by default (mouse up looked down).
+  - `FPSPlayerPuppet` now has recoil kick with recovery, damage screen shake
+    that never moves aim, ADS zoom (`WeaponDefinition.ads_fov_multiplier`),
+    a sprint FOV boost, ADS sensitivity, gamepad look actions and a pitch
+    clamp.
+  - Assign `puppet.weapon_controller`. New API: `set_look`, `get_look_pitch`,
+    `add_trauma`.
+  - `SKCameraFeel` holds the same logic for custom controllers.
+- Ammo:
+  - `InventoryComponent.ammo_capacity` caps each type (`ammo_space`).
+  - `WeaponDefinition.ammo_per_shot`.
+  - `reload_per_round`: shell-by-shell reloads, interrupted by firing.
+  - New `WeaponComponent.unload()`, and signals `ammo_changed(ready, reserve)`
+    and `round_loaded`.
+- The shooter examples (modern, Dead Signal, zombie, sci-fi) use the puppet's
+  camera feel in place of hand-rolled FOV lerps and permanent recoil kicks.
+  Saves store the look pitch without recoil.
+
 ### Perks, skills and feats
 
 - Perks have ranks. `max_rank` stacks effects and `level_per_rank` raises the

@@ -14,6 +14,9 @@ var currencies:Dictionary[StringName, int] = {}
 ## backing store for [WeaponComponent] reserve ammo, so any genre can define its
 ## own ammo types (calibres, energy cells, arrows, ...) as plain data.
 var ammo:Dictionary[StringName, int] = {}
+## Most rounds of each ammo type this inventory can carry. Types not listed
+## (or with 0) are unlimited. [method add_ammo] accepts only what fits.
+@export var ammo_capacity:Dictionary[StringName, int] = {}
 var _transferring_ammo:bool = false
 
 signal added_to_inventory(id:String)
@@ -115,15 +118,28 @@ func remove_money(amount:int, currency:StringName) -> bool:
 	return true
 
 
-## Add quantity-based ammunition. Negative/zero amounts are rejected.
+## Add quantity-based ammunition. Negative/zero amounts are rejected, and
+## a type with an [member ammo_capacity] accepts only what fits.
 ## Returns the amount added.
 func add_ammo(ammo_type:StringName, amount:int) -> int:
 	if ammo_type == &"" or amount <= 0:
 		return 0
-	ammo[ammo_type] = ammo.get(ammo_type, 0) + amount
+	var have:int = ammo.get(ammo_type, 0)
+	var accepted := mini(amount, ammo_space(ammo_type))
+	if accepted <= 0:
+		return 0
+	ammo[ammo_type] = have + accepted
 	dirty = true
 	ammo_changed.emit(ammo_type, ammo[ammo_type])
-	return amount
+	return accepted
+
+
+## Rounds of [param ammo_type] that still fit (a large number when unlimited).
+func ammo_space(ammo_type:StringName) -> int:
+	var cap:int = ammo_capacity.get(ammo_type, 0)
+	if cap <= 0:
+		return 1 << 30
+	return maxi(cap - int(ammo.get(ammo_type, 0)), 0)
 
 
 ## Remove up to [param amount] rounds of [param ammo_type]. Returns how many

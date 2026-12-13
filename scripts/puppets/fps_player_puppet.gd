@@ -61,6 +61,28 @@ signal update_position(pos: Vector3)
 @export var mouse_sensitivity: float = 0.25
 ## If [code]true[/code], moving the mouse up pitches the camera downward.
 @export var invert_y: bool = false
+## Furthest the view can pitch up or down, in degrees.
+@export_range(1.0, 89.9) var max_pitch_degrees: float = 89.0
+## Gamepad/keyboard look speed in degrees per second at full stick, read from
+## the [code]look_left[/code], [code]look_right[/code], [code]look_up[/code]
+## and [code]look_down[/code] actions when they exist in the Input Map.
+@export var stick_look_speed: float = 160.0
+## Look sensitivity multiplier while fully aimed down sights.
+@export_range(0.05, 1.0) var ads_sensitivity_multiplier: float = 0.65
+## Base field of view. 0 keeps the camera's own [member Camera3D.fov].
+@export var base_fov: float = 0.0
+## Field of view added while sprinting (degrees). Ignored while aimed.
+@export var sprint_fov_boost: float = 6.0
+## Apply recoil kick, damage shake and FOV changes. Off leaves the camera
+## exactly as the player's look sets it.
+@export var camera_feel_enabled: bool = true
+## View climb in degrees per unit of weapon recoil.
+@export var recoil_kick_degrees: float = 1.2
+## Degrees per second the view settles back after recoil.
+@export var recoil_return_speed: float = 9.0
+## Screen shake (trauma) caused by losing a full health bar at once; smaller
+## hits shake proportionally. 0 disables damage shake.
+@export var damage_shake: float = 1.5
 
 # ── Headbob ──────────────────────────────────────────────────────────────────
 @export_group("Headbob")
@@ -75,6 +97,8 @@ signal update_position(pos: Vector3)
 @export_group("Stamina")
 ## Moxie (stamina) drained per second while sprinting. Set to 0 to disable.
 @export var sprint_moxie_drain: float = 5.0
+## Moxie spent per jump. A winded or short player cannot jump. 0 = free.
+@export var jump_moxie_cost: float = 0.0
 
 # ── Interaction ──────────────────────────────────────────────────────────────
 @export_group("Interaction")
@@ -101,6 +125,26 @@ var _crouch_tween: Tween
 var _vitals: VitalsComponent
 var _entity: SKEntity
 
+## Recoil, shake and FOV state. Tune or drive it directly (e.g.
+## [code]puppet.camera_feel.add_trauma(0.6)[/code] for an explosion).
+var camera_feel := SKCameraFeel.new()
+## Weapon controller whose shots kick the view and whose ADS zooms it. Set it
+## after creating the controller; leave null for weaponless games.
+var weapon_controller: WeaponController:
+	set(value):
+		if is_instance_valid(weapon_controller) and weapon_controller.shot_fired.is_connected(_on_shot_fired):
+			weapon_controller.shot_fired.disconnect(_on_shot_fired)
+		weapon_controller = value
+		if is_instance_valid(weapon_controller):
+			weapon_controller.shot_fired.connect(_on_shot_fired)
+## Player look pitch in radians, without recoil.
+var _look_pitch: float = 0.0
+## The pitch last written to the camera, to notice outside writes (loads).
+var _applied_pitch: float = 0.0
+var _applied_yaw: float = 0.0
+var _last_health: float = -1.0
+var _moving: bool = false
+
 
 func _ready() -> void:
 	_camera = get_node_or_null(camera_path) as Camera3D
@@ -117,6 +161,11 @@ func _ready() -> void:
 
 	if _camera:
 		_camera_base_y = _camera.position.y
+		_look_pitch = _camera.rotation.x
+		_applied_pitch = _look_pitch
+		_applied_yaw = _camera.rotation.y
+		if base_fov <= 0.0:
+			base_fov = _camera.fov
 
 	# Mouse capture is owned by GameInfo's skelerealms/capture_mouse_on_start
 	# setting; the puppet must not override projects that manage the cursor.
@@ -136,10 +185,142 @@ func _unhandled_input(event: InputEvent) -> void:
 func _handle_mouse_look(event: InputEventMouseMotion) -> void:
 	if not _camera:
 		return
-	var y_factor: float = -1.0 if invert_y else 1.0
-	rotate_y(deg_to_rad(-event.relative.x * mouse_sensitivity))
-	_camera.rotate_x(deg_to_rad(event.relative.y * mouse_sensitivity * y_factor))
-	_camera.rotation.x = clampf(_camera.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
+	var scale := mouse_sensitivity * look_sensitivity_scale()
+	# Mouse up (negative relative.y) looks up; invert flips it.
+	add_look(-event.relative.x * scale, (event.relative.y if invert_y else -event.relative.y) * scale)
+
+
+## Turn the view by [param yaw_degrees] (positive = left) and
+## [param pitch_degrees] (positive = up). Pitch is clamped to
+## [member max_pitch_degrees].
+func add_look(yaw_degrees: float, pitch_degrees: float) -> void:
+	if not _camera or not is_finite(yaw_degrees) or not is_finite(pitch_degrees):
+		return
+	_adopt_external_pitch()
+	rotate_y(deg_to_rad(yaw_degrees))
+	var limit := deg_to_rad(max_pitch_degrees)
+	_look_pitch = clampf(_look_pitch + deg_to_rad(pitch_degrees), -limit, limit)
+	_apply_camera()
+
+
+## Set the look direction outright (yaw on the body, pitch on the camera), in
+## radians. Clears recoil and shake; use when restoring a save or teleporting.
+func set_look(yaw: float, pitch: float) -> void:
+	if not is_finite(yaw) or not is_finite(pitch):
+		return
+	rotation.y = yaw
+	var limit := deg_to_rad(max_pitch_degrees)
+	_look_pitch = clampf(pitch, -limit, limit)
+	camera_feel.reset()
+	_apply_camera()
+
+
+## Player look pitch in radians, without the transient recoil offset. Save
+## this rather than the camera's rotation.
+func get_look_pitch() -> float:
+	_adopt_external_pitch()
+	return _look_pitch
+
+
+## Sensitivity multiplier for the current aim state (1 at the hip, down to
+## [member ads_sensitivity_multiplier] fully aimed).
+func look_sensitivity_scale() -> float:
+	var ads := weapon_controller.ads_progress if is_instance_valid(weapon_controller) else 0.0
+	return lerpf(1.0, ads_sensitivity_multiplier, clampf(ads, 0.0, 1.0))
+
+
+## Whether the player is sprinting this frame.
+func is_sprinting() -> bool:
+	return _is_sprinting
+
+
+## Shake the view (0..1 trauma; see [method SKCameraFeel.add_trauma]).
+func add_trauma(amount: float) -> void:
+	camera_feel.add_trauma(amount)
+
+
+func _on_shot_fired(_action: CombatAction) -> void:
+	if not camera_feel_enabled or not is_instance_valid(weapon_controller):
+		return
+	var weapon := weapon_controller.weapon_component
+	if is_instance_valid(weapon):
+		# Record the kick but leave the camera alone until the next update:
+		# the shot being fired resolves along the current aim (first-shot
+		# accuracy), whatever order shot_fired handlers run in.
+		_adopt_external_pitch()
+		camera_feel.recoil_kick_degrees = recoil_kick_degrees
+		camera_feel.kick(float(weapon.last_shot.get("recoil", 0.0)))
+
+
+## A script turned the camera directly (an older save loader, a cutscene,
+## [method Node3D.look_at]): take its pitch as the new look pitch, move its
+## yaw onto the body (the view does not change) and drop transient offsets.
+func _adopt_external_pitch() -> void:
+	if not _camera:
+		return
+	var pitch_changed := not is_equal_approx(_camera.rotation.x, _applied_pitch)
+	var yaw_changed := not is_equal_approx(_camera.rotation.y, _applied_yaw)
+	if not pitch_changed and not yaw_changed:
+		return
+	if yaw_changed:
+		rotation.y += _camera.rotation.y
+		_camera.rotation.y = 0.0
+	_look_pitch = _camera.rotation.x
+	camera_feel.reset()
+	_applied_pitch = _camera.rotation.x
+	_applied_yaw = 0.0
+
+
+func _apply_camera() -> void:
+	if not _camera:
+		return
+	var limit := deg_to_rad(max_pitch_degrees)
+	var recoil_pitch := deg_to_rad(camera_feel.recoil_pitch) if camera_feel_enabled else 0.0
+	_camera.rotation.x = clampf(_look_pitch + recoil_pitch, -limit, limit)
+	_camera.rotation.y = deg_to_rad(camera_feel.recoil_yaw) if camera_feel_enabled else 0.0
+	_applied_pitch = _camera.rotation.x
+	_applied_yaw = _camera.rotation.y
+
+
+func _update_camera(delta: float) -> void:
+	if not _camera:
+		return
+	_adopt_external_pitch()
+	# Stick look.
+	if InputMap.has_action(&"look_left") and InputMap.has_action(&"look_right") \
+			and InputMap.has_action(&"look_up") and InputMap.has_action(&"look_down"):
+		var stick := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
+		if not stick.is_zero_approx():
+			var rate := stick_look_speed * look_sensitivity_scale() * delta
+			add_look(-stick.x * rate, (stick.y if invert_y else -stick.y) * rate)
+	# Damage shake.
+	if _vitals and damage_shake > 0.0:
+		var health: float = _vitals.vitals.get("health", 0.0)
+		if _last_health >= 0.0 and health < _last_health:
+			var max_health := maxf(float(_vitals.vitals.get("max_health", 100.0)), 1.0)
+			camera_feel.add_trauma((_last_health - health) / max_health * damage_shake)
+		_last_health = health
+	if not camera_feel_enabled:
+		_camera.h_offset = 0.0
+		_camera.v_offset = 0.0
+		_apply_camera()
+		return
+	camera_feel.recoil_return_speed = recoil_return_speed
+	camera_feel.step(delta)
+	_camera.h_offset = camera_feel.shake_offset.x
+	_camera.v_offset = camera_feel.shake_offset.y
+	# Field of view: ADS zoom and sprint widening.
+	var ads := 0.0
+	var ads_multiplier := 1.0
+	if is_instance_valid(weapon_controller):
+		ads = weapon_controller.ads_progress
+		var weapon := weapon_controller.weapon_component
+		if is_instance_valid(weapon) and weapon.equipped:
+			ads_multiplier = weapon.equipped.ads_fov_multiplier
+	var boost := sprint_fov_boost if _is_sprinting and _moving else 0.0
+	if base_fov > 0.0:
+		_camera.fov = camera_feel.step_fov(SKCameraFeel.target_fov(base_fov, ads, ads_multiplier, boost), delta)
+	_apply_camera()
 
 
 func _physics_process(delta: float) -> void:
@@ -148,7 +329,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= _gravity * delta
 
 	# ── Jump ─────────────────────────────────────────────────────────────────
-	if Input.is_action_just_pressed("jump") and is_on_floor():
+	if Input.is_action_just_pressed("jump") and is_on_floor() and _can_pay_jump():
 		velocity.y = jump_velocity
 
 	# ── Crouch ───────────────────────────────────────────────────────────────
@@ -157,15 +338,16 @@ func _physics_process(delta: float) -> void:
 		_set_crouch(want_crouch)
 
 	# ── Sprint ────────────────────────────────────────────────────────────────
-	var can_sprint := not _is_crouching and (not _vitals or not _vitals.is_exhausted)
-	_is_sprinting = can_sprint and Input.is_action_pressed("sprint")
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	_moving = not input_dir.is_zero_approx()
+	_is_sprinting = can_sprint() and _moving and Input.is_action_pressed("sprint")
 
-	if _is_sprinting and _vitals and not is_zero_approx(sprint_moxie_drain):
-		_vitals.change_moxie(-sprint_moxie_drain * delta)
+	# Standing still or airborne with sprint held costs nothing.
+	if _is_sprinting and _vitals and is_on_floor() and sprint_moxie_drain > 0.0:
+		_vitals.change_moxie(-sprint_moxie_drain * _sprint_cost_multiplier() * delta)
 
 	# ── Horizontal movement ───────────────────────────────────────────────────
 	var current_speed: float = sprint_speed if _is_sprinting else (crouch_speed if _is_crouching else walk_speed)
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
 	var lerp_factor := lerp_speed if is_on_floor() else air_lerp_speed
@@ -174,14 +356,32 @@ func _physics_process(delta: float) -> void:
 	velocity.z = lerp(velocity.z, direction.z * current_speed, weight)
 	move_and_slide()
 
-	# ── Headbob ───────────────────────────────────────────────────────────────
+	# ── Headbob and camera feel ───────────────────────────────────────────────
 	_update_headbob(delta, direction)
+	_update_camera(delta)
 
 	# ── Sync entity position ──────────────────────────────────────────────────
 	update_position.emit(global_position)
 
 	# ── Interaction prompt ────────────────────────────────────────────────────
 	_update_interaction_prompt()
+
+
+## Whether the player may sprint now: standing and not winded (stamina must
+## recover past [member VitalsComponent.exhaustion_recovery] after running
+## out, so sprint does not stutter at empty).
+func can_sprint() -> bool:
+	return not _is_crouching and (not _vitals or not _vitals.is_winded)
+
+
+func _can_pay_jump() -> bool:
+	if jump_moxie_cost <= 0.0 or not _vitals:
+		return true
+	return _vitals.spend_moxie(jump_moxie_cost * _sprint_cost_multiplier())
+
+
+func _sprint_cost_multiplier() -> float:
+	return PerkSystem.multiplier(_entity, &"sprint_cost") if is_instance_valid(_entity) else 1.0
 
 
 func _set_crouch(crouching: bool) -> void:

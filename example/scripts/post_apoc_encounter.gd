@@ -91,6 +91,7 @@ func _ready() -> void:
 	_make_player_body()
 	controller = WeaponController.new()
 	controller.setup(player.get_node("WeaponComponent"))
+	body.weapon_controller = controller
 	controller.auto_reload = false
 	controller.shot_fired.connect(_on_shot)
 	controller.dry_fire.connect(func(): _message = "Empty chamber. R to reload; 2 for crowbar.")
@@ -237,7 +238,6 @@ func select_weapon(index:int) -> void:
 func _on_shot(_action:CombatAction) -> void:
 	var result := controller.resolve_shot(get_world_3d().direct_space_state, camera.global_position, -camera.global_basis.z, _exclusions())
 	_flash_time = 0.06
-	camera.rotation.x = clampf(camera.rotation.x + deg_to_rad(0.45), -1.4, 1.4)
 	_message = "Hit." if result != HitPipeline.HitResult.MISSED else "Shot fired."
 	_refresh_dead()
 
@@ -483,7 +483,6 @@ func _physics_process(delta:float) -> void:
 	_cooldown = maxf(0, _cooldown - delta)
 	_flash_time = maxf(0, _flash_time - delta)
 	_flash.visible = _flash_time > 0
-	camera.fov = lerpf(78, 55, controller.ads_progress)
 	if _can_act():
 		_step_hazard(delta)
 		if ai_enabled: _step_enemies(delta)
@@ -597,7 +596,7 @@ func load_run() -> bool:
 func save() -> Dictionary:
 	return {"sector": sector, "selected": selected, "cells": cells.duplicate(), "crates": crates.duplicate(),
 		"supplies": supplies.duplicate(), "radiation": radiation, "extracted": extracted,
-		"yaw": body.rotation.y, "pitch": camera.rotation.x, "credited": _credited.keys()}
+		"yaw": body.rotation.y, "pitch": body.get_look_pitch(), "credited": _credited.keys()}
 
 func load_data(data:Dictionary) -> void:
 	sector = clampi(int(data.get("sector", 0)), 0, 1)
@@ -631,8 +630,7 @@ func load_data(data:Dictionary) -> void:
 	controller.recoil_accumulated = 0
 	controller.ads_progress = 0
 	select_weapon(int(data.get("selected", 0)))
-	body.rotation.y = float(data.get("yaw", 0))
-	camera.rotation.x = float(data.get("pitch", 0))
+	body.set_look(float(data.get("yaw", 0)), float(data.get("pitch", 0)))
 	_cooldown = 0
 	_message = "EXTRACTED — power restored. Enter to start a new run." if extracted else "Run restored. Recover two cells and return to extraction."
 	travel(sector, false)
@@ -770,6 +768,8 @@ func _make_player_body() -> void:
 	camera.position.y = 1.55
 	camera.current = true
 	body.add_child(camera)
+	camera.fov = 78
+	body.base_fov = 78
 	add_child(body)
 	body._entity = player
 	body._vitals = player.get_node("VitalsComponent")

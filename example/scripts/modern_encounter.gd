@@ -75,6 +75,7 @@ func _ready() -> void:
 	_make_player_body()
 	controller = WeaponController.new()
 	controller.setup(_weapon())
+	body.weapon_controller = controller
 	controller.auto_reload = false
 	controller.shot_fired.connect(_on_shot)
 	controller.dry_fire.connect(func(): _message = "Empty. R to reload or switch weapons.")
@@ -193,7 +194,6 @@ func attack() -> void:
 func _on_shot(_action:CombatAction) -> void:
 	var result := controller.resolve_shot(get_world_3d().direct_space_state, camera.global_position, -camera.global_basis.z, _exclusions())
 	_flash_time = 0.05
-	camera.rotation.x = clampf(camera.rotation.x + deg_to_rad(0.25), -1.4, 1.4)
 	if not mission_failed: _message = "Hit." if result != HitPipeline.HitResult.MISSED else "Shot fired."
 	_refresh_dead()
 
@@ -334,7 +334,6 @@ func _physics_process(delta:float) -> void:
 	if not ready_to_play or transitioning: return
 	_flash_time = maxf(0, _flash_time - delta)
 	_flash.visible = _flash_time > 0
-	camera.fov = lerpf(78, 52, controller.ads_progress)
 	if _can_act():
 		if ai_enabled: _step_enemies(delta)
 		_step_civilian()
@@ -432,7 +431,7 @@ func load_run() -> bool:
 func save() -> Dictionary:
 	return {"sector": sector, "selected": selected, "intel": intel, "rescued": rescued, "extracted": extracted,
 		"failed": mission_failed, "stations": stations.duplicate(), "supplies": supplies.duplicate(), "mode": int(rifle.fire_mode),
-		"yaw": body.rotation.y, "pitch": camera.rotation.x}
+		"yaw": body.rotation.y, "pitch": body.get_look_pitch()}
 
 func load_data(data:Dictionary) -> void:
 	sector = clampi(int(data.get("sector", 0)), 0, 1)
@@ -451,8 +450,7 @@ func load_data(data:Dictionary) -> void:
 		guard.get_node("WeaponComponent").try_restore_equipped()
 	_weapon().try_restore_equipped()
 	select_weapon(int(data.get("selected", 0)))
-	body.rotation.y = float(data.get("yaw", 0))
-	camera.rotation.x = float(data.get("pitch", 0))
+	body.set_look(float(data.get("yaw", 0)), float(data.get("pitch", 0)))
 	_message = "Civilian lost — F9 restore / Enter restart." if mission_failed else ("MISSION COMPLETE — Enter to restart." if extracted else "Run restored. Recover intel and escort the civilian.")
 	travel(sector, false)
 
@@ -558,6 +556,8 @@ func _make_player_body() -> void:
 	camera.position.y = 1.55
 	camera.current = true
 	body.add_child(camera)
+	camera.fov = 78
+	body.base_fov = 78
 	add_child(body)
 	body._entity = player
 	body._vitals = player.get_node("VitalsComponent")

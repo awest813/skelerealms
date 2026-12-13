@@ -174,6 +174,14 @@ pin the plugin version you developed against.
     `has_ammo`, `transfer_ammo_to`, `ammo_changed`.
   - `LootDropComponent` — `loot_dropped`, `drop_loot`, `was_dropped`, and its saved
     dropped flag.
+- **Stamina, ammo and camera**
+  - `VitalsComponent` `moxie_regen_delay`, `will_regen_delay`,
+    `exhaustion_recovery`, `is_winded`, `spend_moxie`, `tick_regen`.
+  - `FPSPlayerPuppet` camera exports, `weapon_controller`, `add_look`,
+    `set_look`, `get_look_pitch`, `add_trauma`, `can_sprint`; `SKCameraFeel`.
+  - `WeaponDefinition.ammo_per_shot`, `reload_per_round`,
+    `ads_fov_multiplier`; `WeaponComponent.unload`, `ammo_changed`,
+    `round_loaded`; `InventoryComponent.ammo_capacity`, `ammo_space`.
 - **Progression (perks/skills/feats)**
   - `Perk` fields (`kind`, `cost`, `max_rank`, `level_per_rank`,
     `required_attributes`, `excludes`, `tree`) and `PerkEffect` types

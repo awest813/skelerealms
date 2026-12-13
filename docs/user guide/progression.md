@@ -76,6 +76,8 @@ or `PerkSystem.multiplier(entity, &"barter_prices")`. The framework reads these:
 | `reload_speed` | `WeaponComponent.get_reload_time` (2.0 = twice as fast). |
 | `weapon_spread`, `weapon_recoil` | `WeaponComponent.describe_shot`. |
 | `stamina_cost`, `mana_cost` | `CombatAction.can_afford` / `pay_cost`. |
+| `moxie_regen`, `will_regen` | `VitalsComponent` regeneration rates. |
+| `sprint_cost` | `FPSPlayerPuppet` sprint drain and jump cost. |
 
 ```gdscript
 PerkSystem.register_perk(preload("res://perks/gunslinger.tres"))

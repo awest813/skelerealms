@@ -58,7 +58,9 @@ Create a `WeaponDefinition` resource (`.tres`) and fill in:
 | Action | `attack_action` | `CombatAction` resource: damage, range, crit, tags. |
 | Ammo | `ammo_type` | Ammo stack key, e.g. `556`, `9mm`, `cell`, `arrow`. Empty means no ammo. |
 | | `magazine_size` | Rounds in the magazine, not counting the chambered round. `0` means single-shot. |
-| | `reload_time` | Seconds per reload. |
+| | `reload_time` | Seconds per reload (per round with `reload_per_round`). The owner's `reload_speed` perk stat divides it. |
+| | `ammo_per_shot` | Rounds a shot consumes (energy weapons, double-barrel volleys). A shot needs this many ready rounds. |
+| | `reload_per_round` | Shell-by-shell loading (tube shotguns, revolvers): one round per `reload_time` until full or out; a shot with a round chambered interrupts it. |
 | Fire mode | `fire_mode` | `SINGLE`, `SEMI_AUTO`, `FULL_AUTO`, `BURST`. |
 | | `shot_interval` | Seconds between shots. Held automatic fire keeps this rate at any frame rate (several shots can release in one long frame). |
 | | `burst_count` | Shots per burst. |
@@ -68,6 +70,7 @@ Create a `WeaponDefinition` resource (`.tres`) and fill in:
 | | `falloff_min_multiplier` | Damage multiplier at and beyond `falloff_end`. |
 | | `pellets_per_shot` | Rays per shot (shotguns). Each pellet rolls its own spread and deals the action's full damage; one round is consumed per shot. |
 | | `ads_time`, `equip_time` | Seconds. |
+| | `ads_fov_multiplier` | Field of view while fully aimed, as a fraction of the base (default 0.7; scopes ~0.3). Read by `FPSPlayerPuppet`. |
 | Condition | `max_condition` | `0` disables durability. |
 | | `condition_wear_per_shot` | Condition lost per shot. |
 | | `condition_min_damage_multiplier` | Damage scale at zero condition. |
@@ -110,7 +113,12 @@ inventory.add_ammo(&"556", 120)     # add rounds
 inventory.count_ammo(&"556")        # 120
 inventory.has_ammo(&"556", 30)      # true
 inventory.remove_ammo(&"556", 10)   # returns how many were removed
+inventory.ammo_capacity = {&"556": 210}  # optional carry limit per type
+inventory.ammo_space(&"556")        # rounds that still fit
 ```
+
+With an `ammo_capacity` entry, `add_ammo` accepts only what fits and returns
+the amount taken; `transfer_ammo_to` stays all-or-nothing.
 
 The magazine model has three cases:
 
@@ -145,6 +153,9 @@ Useful methods:
 | `can_fire()` | Whether a shot is currently allowed. |
 | `start_reload()`, `cancel_reload()` | Reload lifecycle. |
 | `get_ready_ammo()`, `get_reserve_ammo()`, `get_total_ammo()` | Ammo queries. |
+| `unload()` | Return the magazine and chambered round to the inventory (what does not fit stays in the gun). |
+| `ammo_changed(ready, reserve)` | Signal for HUDs: fire, reload, unload, equip, load and pickups of the equipped type. |
+| `round_loaded` | Signal for each round of a per-round reload. |
 | `repair(amount)`, `get_damage_scale()` | Condition helpers. |
 
 ## Player setup
