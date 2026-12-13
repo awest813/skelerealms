@@ -111,21 +111,10 @@ func _abort(error_message: String = "Unknown world loading error.") -> void:
 
 ## Searches the worlds directory and caches filepaths, matching them to their name
 func _cache_worlds(path:String) -> void:
-	var dir = DirAccess.open(path)
-	if dir:
-		dir.list_dir_begin()
-		var file_name = dir.get_next()
-		while file_name != "":
-			if '.tscn.remap' in file_name:
-				file_name = file_name.trim_suffix('.remap')
-			if dir.current_is_dir(): # if is directory, cache subdirectory
-				_cache_worlds("%s/%s" % [path, file_name])
-			else: # if filename, cache filename
-				var result = regex.search(file_name)
-				if result:
-					world_paths[result.get_string(1)] = "%s/%s" % [path, file_name]
-			file_name = dir.get_next()
-		dir.list_dir_end()
-	
-	else:
+	if DirAccess.open(path) == null:
 		push_warning("WorldLoader: Could not open directory '%s'." % path)
+		return
+	# Shared with the editor tools so the editor and runtime agree on world ids.
+	var found := SKWorldAuthoring.scan_worlds(path)
+	for id in found:
+		world_paths[String(id)] = String(found[id])

@@ -194,8 +194,28 @@ func _make_label(text: String, bold: bool) -> Label:
 	return lbl
 
 
+## Coven is not a tool script, so in the editor it is a placeholder whose
+## methods cannot be called. Read the exported thresholds instead.
+static func _disposition_of(coven: Resource, opinion: int) -> int:
+	var hostile_below := int(_prop(coven, &"hostile_below", Coven.DEFAULT_HOSTILE_BELOW))
+	var friendly_at := int(_prop(coven, &"friendly_at", Coven.DEFAULT_FRIENDLY_AT))
+	var allied_at := int(_prop(coven, &"allied_at", Coven.DEFAULT_ALLIED_AT))
+	if opinion < hostile_below:
+		return Coven.Disposition.HOSTILE
+	if opinion >= allied_at:
+		return Coven.Disposition.ALLIED
+	if opinion >= friendly_at:
+		return Coven.Disposition.FRIENDLY
+	return Coven.Disposition.NEUTRAL
+
+
+static func _prop(obj: Object, prop: StringName, fallback: Variant) -> Variant:
+	var v: Variant = obj.get(prop) if obj else null
+	return fallback if v == null else v
+
+
 func _disposition_color(coven: Coven, opinion: int) -> Color:
-	match coven.get_disposition(opinion):
+	match _disposition_of(coven, opinion):
 		Coven.Disposition.HOSTILE:
 			return Color(1.0, 0.4, 0.4, 0.3)
 		Coven.Disposition.FRIENDLY:

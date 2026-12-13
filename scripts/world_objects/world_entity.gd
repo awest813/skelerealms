@@ -1,16 +1,20 @@
 @tool
 class_name SKWorldEntity
 extends Marker3D
+## Places an entity scene in a world. In the editor it shows the entity's
+## preview; at runtime it makes sure the entity is loaded. Use "Sync" (the
+## inspector button or the World Editor panel) to write this marker's
+## position, rotation and world into the entity scene.
+
+## Meta key marking the editor-only preview child.
+const PREVIEW_META := &"_sk_world_entity_preview"
 
 
 @export var entity:PackedScene:
 	set(val):
-		entity = val 
-		if Engine.is_editor_hint():
-			if get_child_count() > 0:
-				get_child(0)
-			if val:
-				_show_preview()
+		entity = val
+		if Engine.is_editor_hint() and is_inside_tree():
+			_show_preview()
 
 
 func _ready() -> void:
@@ -24,35 +28,39 @@ func _ready() -> void:
 			SKEntityManager.instance.get_entity(id)
 
 
+## Replace the preview child. Only the tagged preview is ever removed, never
+## nodes the author added under the marker. Clearing [member entity] clears it.
 func _show_preview() -> void:
-	if not entity:
+	_clear_preview()
+	if not entity or not entity.can_instantiate():
 		return
-	if get_child_count() > 0:
-		get_child(0).free()
-	var e:SKEntity = entity.instantiate()
+	var inst := entity.instantiate()
+	var e := inst as SKEntity
 	if e == null:
+		if inst: inst.free()
 		return
 	var preview := e.get_world_entity_preview()
 	var n:Node = preview.duplicate() if preview else null
-	e.queue_free()
+	e.free()
 	if not n:
 		return
-	add_child(n)
+	n.set_meta(PREVIEW_META, true)
+	add_child(n) # not owned: previews are never saved into the world scene
 
 
+func _clear_preview() -> void:
+	for child in get_children():
+		if child.has_meta(PREVIEW_META):
+			remove_child(child)
+			child.free()
+
+
+## Write this marker's transform and world into the entity scene and save it.
 func _sync() -> void:
-	if not Engine.is_editor_hint():
+	if not Engine.is_editor_hint() or not entity:
 		return
-	
-	if not entity:
-		return
-	
-	var e:SKEntity = entity.instantiate()
-	if not e:
-		return
-	
-	e.position = global_position
-	e.world = EditorInterface.get_edited_scene_root().name
-	
-	entity.pack(e)
-	e.free()
+	var root := EditorInterface.get_edited_scene_root()
+	var world_id := SKWorldAuthoring.world_id_of(root) if root else ""
+	var err := SKWorldAuthoring.sync_world_entity(self, world_id)
+	if err != OK:
+		push_warning("SKWorldEntity '%s': sync failed (%s)." % [name, error_string(err)])

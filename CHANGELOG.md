@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### World Editor
+
+- New **World** bottom panel:
+  - Lists every world on disk; double-click to open one.
+  - Lists what the open world places (world entities, doors, loose
+    entities), with a filter and click-to-select.
+  - Validates the open world and lists errors and warnings. Problems found
+    include unsynced, misplaced or duplicate entities; doors with missing,
+    broken or stale data; one-way doors (optional deep check); loose
+    entities; and a world root not named after its file.
+  - **Sync all** fixes every entity and door in one go.
+  - **Place entity…** adds a marker; this can be undone.
+- New `SKWorldAuthoring` holds the panel's logic without editor dependencies:
+  `scan_worlds`, `collect`, `validate`, `sync_world_entity`, `sync_all` and
+  `sync_door`. `WorldLoader` uses the same world scan, so the editor and the
+  game agree on world ids.
+- Fixed in `SKWorldEntity`:
+  - Sync now saves the entity scene to disk and records rotation. Before, it
+    only changed the scene in memory, so synced positions were lost on
+    restart.
+  - Changing the entity could delete a node the author placed under the
+    marker; only the preview is now replaced.
+  - Clearing the entity now clears the preview.
+  - Non-entity scenes no longer leak.
+- Fixed in the door inspector:
+  - "Jump to door location" matched worlds by substring ("town" could open
+    "town_hall" or a `.import` file).
+- Fixed: the Coven Relationship Matrix raised script errors when opened in
+  the editor, because it called a method on a non-tool resource.
+- Example: the demo world's three world entity markers sat at the origin
+  instead of where their entities live. The World Editor's validation found
+  this.
+  - It crashed on doors with no destination.
+  - "Set position data" crashed when `instance` was empty and ignored
+    rotation.
+
 ### Companions and enemy AI
 
 - Companions now fight for the player:

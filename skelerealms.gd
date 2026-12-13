@@ -15,6 +15,7 @@ const DialogueEditor = preload("res://addons/skelerealms/tools/dialogue_editor.g
 const CovenMatrixPlugin = preload("res://addons/skelerealms/tools/coven_matrix_plugin.gd")
 const CovenMatrix = preload("res://addons/skelerealms/tools/coven_matrix.gd")
 const SaveInspector = preload("res://addons/skelerealms/tools/save_inspector.gd")
+const WorldEditor = preload("res://addons/skelerealms/tools/world_editor.gd")
 const PluginMigrationRegistry = preload("res://addons/skelerealms/scripts/system/plugin_migration_registry.gd")
 
 ## Plugin version — keep in sync with plugin.cfg.
@@ -66,6 +67,7 @@ var _dialogue_editor: Control
 var _coven_matrix_w: Window
 var _coven_matrix: Control
 var _save_inspector: Control
+var _world_editor: Control
 
 
 func _enter_tree() -> void:
@@ -160,6 +162,13 @@ func _enter_tree() -> void:
 	_save_inspector = SaveInspector.new()
 	_save_inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_control_to_bottom_panel(_save_inspector, "Save Inspector")
+
+	# World editor bottom panel; follows the edited scene.
+	_world_editor = WorldEditor.new()
+	_world_editor.plugin = self
+	_world_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_control_to_bottom_panel(_world_editor, "World")
+	scene_changed.connect(_on_scene_changed_for_world_editor)
 	
 	# Initialize utility
 	utility = load("res://addons/skelerealms/scripts/network/Editor/editor_toolbar.tscn").instantiate()
@@ -186,6 +195,11 @@ func _enter_tree() -> void:
 	
 	# Edit button
 	add_control_to_container(EditorPlugin.CONTAINER_TOOLBAR, edit_button)
+
+
+func _on_scene_changed_for_world_editor(_root: Node) -> void:
+	if is_instance_valid(_world_editor):
+		_world_editor.refresh()
 
 
 func _ensure_autoload(singleton_name:String, path:String) -> void:
@@ -238,6 +252,10 @@ func _exit_tree() -> void:
 
 	remove_control_from_bottom_panel(_save_inspector)
 	_save_inspector.queue_free()
+	if scene_changed.is_connected(_on_scene_changed_for_world_editor):
+		scene_changed.disconnect(_on_scene_changed_for_world_editor)
+	remove_control_from_bottom_panel(_world_editor)
+	_world_editor.queue_free()
 
 	remove_control_from_container(EditorPlugin.CONTAINER_TOOLBAR, edit_button)
 	edit_button.queue_free()

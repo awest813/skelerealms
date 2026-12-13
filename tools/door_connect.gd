@@ -24,7 +24,10 @@ func _parse_begin(obj:Object) -> void:
 
 
 func _jump_to_door_location(obj:Door) -> void:
-	var path = ProjectSettings.get_setting("skelerealms/worlds_path")
+	if obj.destination_instance == null:
+		push_warning("DoorConnect: door '%s' has no destination." % obj.name)
+		return
+	var path = ProjectSettings.get_setting("skelerealms/worlds_path", "res://worlds")
 	var res = _find_world(path, obj.destination_instance.world)
 	if res == "":
 		push_warning("DoorConnect: destination world '%s' not found under '%s'." % [obj.destination_instance.world, path])
@@ -36,37 +39,23 @@ func _jump_to_door_location(obj:Door) -> void:
 
 
 func _set_position(obj:Door) -> void:
-	obj.instance.position = obj.global_position
 	# obj.owner is null when the Door itself is the edited scene root.
 	var scene_root := p.get_editor_interface().get_edited_scene_root()
+	var world_id := ""
 	if scene_root:
-		obj.instance.world = scene_root.name
+		world_id = scene_root.name
 	elif obj.owner:
-		obj.instance.world = obj.owner.name
-	else:
-		obj.instance.world = ""
+		world_id = obj.owner.name
+	# Creates the instance when missing (previously a null crash) and records
+	# rotation too, so arrivals face the right way.
+	SKWorldAuthoring.sync_door(obj, world_id)
 
 
 ## Static: pure directory search, no editor state needed (unit-testable).
+## Matches the world id exactly, like [WorldLoader] (previously "town" could
+## open "town_hall.tscn" or even a ".import" file).
 static func _find_world(path:String, target:String) -> String:
-	var dir = DirAccess.open(path)
-	if dir:
-		dir.list_dir_begin()
-		var file_name = dir.get_next()
-		while file_name != "":
-			if dir.current_is_dir(): # if is directory, search subdirectory
-				# Recurse with the full path — passing the bare name loses
-				# the parent directory and breaks subdirectory searches.
-				var res = _find_world("%s/%s" % [path, file_name], target)
-				if not res == "":
-					return res
-			else: # if filename, cache filename
-				var result = file_name.contains(target)
-				if result:
-					return "%s/%s" % [path, file_name] 
-			file_name = dir.get_next()
-		dir.list_dir_end()
-	return ""
+	return SKWorldAuthoring.scan_worlds(path).get(String(target), "")
 
 
 func _init(plug:EditorPlugin) -> void:

@@ -60,11 +60,14 @@ mesh = SubResource("6")
 [node name="PlayerWorldEntity" type="Marker3D" parent="."]
 script = ExtResource("2")
 entity = ExtResource("3")
+position = Vector3(0, 1.2, 0)
 
 [node name="GuardWorldEntity" type="Marker3D" parent="."]
 script = ExtResource("2")
 entity = ExtResource("4")
+position = Vector3(4, 1.2, 0)
 
 [node name="ChestWorldEntity" type="Marker3D" parent="."]
 script = ExtResource("2")
 entity = ExtResource("5")
+position = Vector3(2, 1.2, -3)
