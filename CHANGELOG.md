@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Faction support
+
+- Fixed: player reputation never affected NPC behaviour. Reputation is a
+  coven's opinion of the player coven, but the player was only judged through a
+  `CovensComponent`, which the player usually lacks. The player now always
+  belongs to the player coven (`skelerealms/player_coven`, default `Player`).
+- Fixed: in `determine_opinion_of`, a zero crime entry was always added. In
+  minimum mode every positive faction opinion read as 0, and average mode
+  truncated by integer division. Crimes now also count against a target with
+  no covens.
+- Fixed: the theft check asked the taker's covens about the owner. The
+  owner's covens now decide whether the taker is trusted.
+- Added faction-owned items (`item_owner` set to a coven id): members and
+  friends of the coven may take them, and stealing one is a crime against the
+  coven.
+- `CovenSystem`:
+  - Opinions are clamped to -100..100.
+  - New: `get_opinion`, `set_opinion`, `change_mutual_opinion`,
+    `get_disposition`, `are_hostile`.
+  - Reputation helpers: `get_reputation`, `change_reputation`,
+    `get_reputation_disposition`.
+  - Entity queries: `covens_of`, `coven_opinion_of`, `entity_opinion_of`,
+    `is_hostile_to`, `find_player`.
+  - Membership: `join`, `leave`, `get_rank`, `get_members`.
+  - Signals: `opinion_changed`, `disposition_changed` (only on threshold
+    crossings) and `membership_changed`.
+- `Coven.member_opinion` (how a coven regards its own members) and rank-ladder
+  helpers. `CovensComponent` gains `set_rank`, `promote`, `demote` and the
+  `joined_coven`, `left_coven` and `rank_changed` signals.
+- Factions joined at runtime survive save/load (the component is recreated).
+  Loading drops groups for covens that were left. A `CovenRankData` without a
+  coven is skipped instead of crashing.
+- Dialogue: `faction_member` and `faction_rank_min` conditions;
+  `faction_join`, `faction_leave`, `faction_promote` and `faction_demote`
+  effects; validation reports `missing_faction`.
+- The Coven matrix editor edits `member_opinion` on the diagonal, has a player
+  reputation column, and clamps values to ±100.
+
 ### NPC AI, schedules, navigation, lighting and chunks audit
 
 - Fixed: `LightEstimation` read 0 everywhere. Its cameras' cull mask (layers

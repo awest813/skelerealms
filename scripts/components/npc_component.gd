@@ -609,32 +609,21 @@ func determine_opinion_of(id:StringName) -> float:
 	if not threatening_enemy_types.any(func(x:String): return e.has_component(x)): # if it doesn't have any components that are marked as threatening, return neutral.
 		return 0
 
-	var e_cc = e.get_component("CovensComponent")
-	var opinions = []
+	var opinions:Array[float] = []
 
-	# if has other covens, compare against ours
-	if e_cc:
-		var own_covens := parent_entity.get_component("CovensComponent") as CovensComponent
-		if own_covens == null:
-			return 0.0
-		var covens = own_covens.covens
-		var covennpc_opinions_unfiltered = []
-		var e_covens_component = e_cc
-
-		# get all opinions
-		for coven in covens:
-			var c = CovenSystem.get_coven(coven)
-			if c == null:
-				continue
-			# get the other coven opinions
-			covennpc_opinions_unfiltered.append_array(c.get_coven_opinions(e_covens_component.covens.keys())) # Get this coven's opinions of the other entity's covens
-			# take crimes into account
-			opinions.append(CrimeMaster.max_crime_severity(id, coven) * -10) # sing opinion by -10 for each severity point
-
-		opinions.append_array(covennpc_opinions_unfiltered.filter(func(x:int): return not x == 0)) # filter out zeroes
+	# Faction view: each of our covens' opinion of the target's covens (the
+	# player counts as a member of the player coven), with crime penalties.
+	# Zero entries are skipped so "no opinion" never masks a real one in
+	# minimum/maximum modes.
+	for coven in CovenSystem.covens_of(parent_entity):
+		if CovenSystem.get_coven(coven) == null:
+			continue
+		var o := CovenSystem.coven_opinion_of(coven, e)
+		if o != 0:
+			opinions.append(float(o))
 	# if has an opinion of the player, take into account
 	if npc_opinions.has(id) and not npc_opinions[id] == 0:
-		opinions.append(npc_opinions[id])
+		opinions.append(float(npc_opinions[id]))
 	# Return weighted average
 	match opinion_mode:
 		0:
@@ -646,7 +635,7 @@ func determine_opinion_of(id:StringName) -> float:
 		2:
 			if opinions.is_empty():
 				return 0.0
-			return opinions.reduce(func(sum, next): return sum + next, 0) / opinions.size()
+			return opinions.reduce(func(sum, next): return sum + next, 0.0) / float(opinions.size())
 		_:
 			return 0.0
 

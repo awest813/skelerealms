@@ -5,7 +5,8 @@ extends Control
 ## Rows are the "subject" coven (whose opinion we read), columns are the "object" coven.
 ## Each cell shows a [SpinBox] for the opinion score and is colour-coded by disposition:
 ##   red = hostile, white/gray = neutral, green = friendly, blue = allied.
-## Diagonal cells (self-opinion) are disabled.
+## Diagonal cells edit [member Coven.member_opinion]; a column for the player
+## coven edits the player's reputation with each coven.
 ##
 ## Opened by the [CovenMatrixPlugin] inspector plugin.
 ## All [Coven] resources are loaded from the [code]skelerealms/covens_path[/code] project setting.
@@ -127,13 +128,20 @@ func _rebuild_grid() -> void:
 		_grid.add_child(lbl)
 		return
 
-	var n := _covens.size()
-	_grid.columns = n + 1
+	# Columns: every coven, plus the player coven when no resource defines it
+	# (a coven's opinion of the player coven is the player's reputation).
+	var player_id := StringName(str(ProjectSettings.get_setting("skelerealms/player_coven", "Player")))
+	var columns: Array[StringName] = []
+	for c: Coven in _covens:
+		columns.append(c.coven_id)
+	if not columns.has(player_id):
+		columns.append(player_id)
+	_grid.columns = columns.size() + 1
 
 	# ── Header row: blank corner + column labels ──
 	_grid.add_child(_make_label("", true))
-	for col_coven: Coven in _covens:
-		var hdr := _make_label(str(col_coven.coven_id), true)
+	for col_id: StringName in columns:
+		var hdr := _make_label(str(col_id) + (" (rep)" if col_id == player_id else ""), true)
 		hdr.add_theme_color_override(&"font_color", Color(0.9, 0.9, 0.6))
 		_grid.add_child(hdr)
 
@@ -144,20 +152,15 @@ func _rebuild_grid() -> void:
 		row_hdr.add_theme_color_override(&"font_color", Color(0.9, 0.9, 0.6))
 		_grid.add_child(row_hdr)
 
-		for col_coven: Coven in _covens:
-			if row_coven == col_coven:
-				# Diagonal: self-opinion — disabled placeholder.
-				var diag := Label.new()
-				diag.text = " — "
-				diag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				diag.custom_minimum_size = Vector2(80, 0)
-				_grid.add_child(diag)
-			else:
-				_grid.add_child(_make_opinion_cell(row_coven, col_coven))
+		for col_id: StringName in columns:
+			# Diagonal cells edit how the coven regards its own members.
+			_grid.add_child(_make_opinion_cell(row_coven, col_id))
 
 
-func _make_opinion_cell(subject: Coven, obj: Coven) -> Control:
-	var current_opinion: int = subject.other_coven_opinions.get(obj.coven_id, 0)
+func _make_opinion_cell(subject: Coven, obj_id: StringName) -> Control:
+	var is_self := obj_id == subject.coven_id
+	var current_opinion: int = subject.member_opinion if is_self \
+		else subject.other_coven_opinions.get(obj_id, 0)
 	var bg := PanelContainer.new()
 	bg.custom_minimum_size = Vector2(80, 0)
 	var style := StyleBoxFlat.new()
@@ -165,12 +168,16 @@ func _make_opinion_cell(subject: Coven, obj: Coven) -> Control:
 	bg.add_theme_stylebox_override(&"panel", style)
 
 	var spin := SpinBox.new()
-	spin.min_value = -999
-	spin.max_value = 999
+	spin.min_value = -100
+	spin.max_value = 100
 	spin.value = current_opinion
+	spin.tooltip_text = "Member opinion" if is_self else "%s's opinion of %s" % [subject.coven_id, obj_id]
 	spin.value_changed.connect(func(v: float) -> void:
 		var iv := int(v)
-		subject.other_coven_opinions[obj.coven_id] = iv
+		if is_self:
+			subject.member_opinion = iv
+		else:
+			subject.other_coven_opinions[obj_id] = iv
 		style.bg_color = _disposition_color(subject, iv))
 	bg.add_child(spin)
 

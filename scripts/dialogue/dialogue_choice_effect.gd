@@ -5,7 +5,8 @@ extends Resource
 
 
 ## The effect type. Built-in: "set_flag", "clear_flag", "set_value",
-## "add_value", "faction_delta", "emit_event", "activate_quest", "consume_item",
+## "add_value", "faction_delta", "faction_join", "faction_leave",
+## "faction_promote", "faction_demote", "emit_event", "activate_quest", "consume_item",
 ## "give_item", "recruit_companion", "dismiss_companion".
 ## [br]"consume_item" effects are applied first and all-or-nothing: if one
 ## cannot be paid, earlier payments are refunded and the choice does not apply.
@@ -21,10 +22,15 @@ extends Resource
 @export var value: float = 0.0
 
 # ── Faction effect ──
-## Coven/faction ID (when type == "faction_delta").
+## Coven/faction ID (when type is one of [constant FACTION_TYPES]).
 @export var faction_id: StringName
-## Amount to adjust reputation by (when type == "faction_delta").
+## Amount to adjust reputation by ("faction_delta"), or the rank to join at
+## ("faction_join"; 0 = the coven's lowest rank).
 @export var amount: int = 0
+
+## Effect types that read [member faction_id].
+const FACTION_TYPES:Array[String] = ["faction_delta", "faction_join", "faction_leave",
+	"faction_promote", "faction_demote"]
 
 # ── Event effect ──
 ## Custom event ID to emit (when type == "emit_event").

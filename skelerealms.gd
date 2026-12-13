@@ -260,6 +260,7 @@ func _enable_plugin() -> void:
 	_set_default("skelerealms/worlds_path", "res://worlds")
 	_set_default("skelerealms/entities_path", "res://entities")
 	_set_default("skelerealms/covens_path", "res://covens")
+	_set_default("skelerealms/player_coven", "Player")
 	_set_default("skelerealms/doors_path", "res://doors")
 	_set_default("skelerealms/networks_path", "res://networks")
 	

@@ -85,37 +85,41 @@ func _entity_ready() -> void:
 
 
 ## Determine whether taking this item counts as theft for a given entity.
-## Returns true (theft) when the item has an owner and the entity does not
-## share a coven with friendly-or-better disposition toward the owner's covens.
+## [member item_owner] may name an entity or a coven (faction-owned items).
+## Faction-owned: members, and anyone the coven regards as friendly or
+## better, may take it. Entity-owned: it is not theft when one of the
+## owner's covens regards the taker as friendly or better.
 func _is_theft_for(entity_ref:StringName) -> bool:
 	if item_owner == &"":
 		return false
 	if entity_ref == item_owner:
 		return false
-	
-	# Check coven relationships between entity and owner
-	var entity := SKEntityManager.instance.get_entity(entity_ref)
-	var owner_entity := SKEntityManager.instance.get_entity(item_owner)
-	if not entity or not owner_entity:
-		return true # no relationship data — assume theft
-	
-	var entity_covens:CovensComponent = entity.get_component("CovensComponent") as CovensComponent
-	var owner_covens:CovensComponent = owner_entity.get_component("CovensComponent") as CovensComponent
-	if not entity_covens or not owner_covens:
+	if SKEntityManager.instance == null:
 		return true
-	
-	# For each coven the entity belongs to, check disposition toward the owner's covens
-	for coven_id in entity_covens.covens:
-		var coven:Coven = CovenSystem.get_coven(coven_id)
-		if not coven:
+	var entity := SKEntityManager.instance.get_entity(entity_ref)
+	if not entity:
+		return true # no relationship data — assume theft
+
+	# Faction-owned items.
+	if CovenSystem.get_coven(item_owner) != null:
+		if CovenSystem.covens_of(entity).has(item_owner):
+			return false
+		return not _is_friendly(CovenSystem.coven_disposition_of(item_owner, entity))
+
+	var owner_entity := SKEntityManager.instance.get_entity(item_owner)
+	if not owner_entity:
+		return true
+	# The owner's factions decide whether the taker is trusted.
+	for coven_id in CovenSystem.covens_of(owner_entity):
+		if CovenSystem.get_coven(coven_id) == null:
 			continue
-		var opinions:Array[int] = coven.get_coven_opinions(owner_covens.covens.keys())
-		for opinion in opinions:
-			var disposition = coven.get_disposition(opinion)
-			if disposition == Coven.Disposition.FRIENDLY or disposition == Coven.Disposition.ALLIED:
-				return false
-	
+		if _is_friendly(CovenSystem.coven_disposition_of(coven_id, entity)):
+			return false
 	return true
+
+
+static func _is_friendly(disposition:int) -> bool:
+	return disposition == Coven.Disposition.FRIENDLY or disposition == Coven.Disposition.ALLIED
 
 
 ## Update the interact verb based on ownership.

@@ -182,6 +182,11 @@ func load_data(data:Dictionary) -> void:
 	var components_data:Dictionary = data.get("components", {})
 	for d in components_data:
 		var comp = get_node_or_null(NodePath(str(d)))
+		if comp == null and str(d) == "CovensComponent":
+			# Joined a faction at runtime (CovenSystem.join adds the component):
+			# recreate it so membership survives a load.
+			comp = CovensComponent.new()
+			add_component(comp)
 		if comp:
 			(comp as SKEntityComponent).load_data(components_data[d])
 		else:

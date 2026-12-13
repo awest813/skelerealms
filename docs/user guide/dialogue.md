@@ -65,6 +65,8 @@ All conditions on a choice must pass for it to appear as available (it still sho
 | `"value_compare"` | `flag`, `compare_op`, `compare_value` | Numeric comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`). Unset reads as 0, `true`/`false` as 1/0. |
 | `"any_of"` | `any_of` | Passes when any sub-condition passes (OR group). |
 | `"faction_min"` | `faction_id`, `min_value` | Player's reputation with a coven must be ≥ `min_value`. |
+| `"faction_member"` | `faction_id` | The player belongs to the coven. |
+| `"faction_rank_min"` | `faction_id`, `min_value` | The player's rank in the coven is ≥ `min_value` (at least 1). |
 | `"quest_status"` | `quest_id`, `quest_status` | A quest must have a specific status (`"inactive"`, `"active"`, `"completed"`). |
 | `"has_item"` | `item_id`, `min_quantity` | Player's inventory must contain ≥ `min_quantity` of the item. |
 | `"skill_min"` | `skill_id`, `min_value` | A player skill must be ≥ `min_value`. |
@@ -79,7 +81,10 @@ Effects are applied when a choice is selected.
 | `"clear_flag"` | `flag` | Remove a flag. |
 | `"set_value"` | `flag`, `value` | Store a number. |
 | `"add_value"` | `flag`, `value` | Add to a number (counters: times insulted, debt). Negative subtracts. |
-| `"faction_delta"` | `faction_id`, `amount` | Adjust the player's coven reputation. |
+| `"faction_delta"` | `faction_id`, `amount` | Adjust the player's coven reputation (clamped to ±100). |
+| `"faction_join"` | `faction_id`, `amount` | Join the coven at rank `amount` (0 = lowest rank). Existing members keep their rank. |
+| `"faction_leave"` | `faction_id` | Leave the coven. |
+| `"faction_promote"` / `"faction_demote"` | `faction_id` | Move one step along the coven's rank ladder (members only). |
 | `"emit_event"` | `event_id` | Calls `DialogueContext.emit_event()` for custom handling. |
 | `"activate_quest"` | `quest_id` | Activate a quest via `QuestSystem`. |
 | `"consume_item"` | `item_id`, `quantity` | Remove items from the player's inventory. Payments run first and are all-or-nothing: if one fails, earlier ones are refunded through `give_item()` and nothing else applies. |

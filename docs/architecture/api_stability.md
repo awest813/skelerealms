@@ -50,6 +50,15 @@ If a method or class is not listed below, treat it as **Internal**.
   - `get_coven(coven: StringName) -> Coven`
   - `add_coven(c: Coven)`, `remove_coven(id: StringName)`
   - `change_opinion(of: StringName, what: StringName, amount: int)`
+  - `get_opinion`, `set_opinion`, `change_mutual_opinion`, `get_disposition`,
+    `are_hostile` (1.3)
+  - `player_coven`, `get_reputation`, `change_reputation`,
+    `get_reputation_disposition` (1.3)
+  - `find_player`, `is_player`, `covens_of`, `get_rank`, `join`, `leave`,
+    `get_members`, `coven_opinion_of`, `coven_disposition_of`,
+    `entity_opinion_of`, `is_hostile_to` (1.3)
+  - Signals: `opinion_changed`, `disposition_changed`, `membership_changed` (1.3)
+  - Constants: `OPINION_MIN`, `OPINION_MAX`
 
 - `CrimeMaster`
   - `add_crime(crime: Crime, witness: StringName)`
@@ -85,9 +94,13 @@ If a method or class is not listed below, treat it as **Internal**.
   `save`, `load_data`, `reset_data`, `broadcast_message`, `printe`
 - `SKEntityComponent` — `dirty`, `save()`, `load_data()`, `reset_data()`,
   `_entity_ready()`, `on_generate()`, `gather_debug_info()`
-- `Coven` resource schema — `coven_id`, `coven_name`, `member_opinions`,
-  `other_coven_opinions`, `track_crime`, disposition thresholds
-  (`hostile_below`, `friendly_at`, `allied_at`)
+- `Coven` resource schema — `coven_id`, `coven_name`, `member_opinion`,
+  `other_coven_opinions`, `ranks`, `track_crime`, disposition thresholds
+  (`hostile_below`, `friendly_at`, `allied_at`); helpers `min_rank`,
+  `max_rank`, `step_rank`
+- `CovensComponent` — `add_to_coven`, `remove_from_coven` (returns bool),
+  `is_in_coven`, `get_coven_rank`, `set_rank`, `promote`, `demote`;
+  signals `joined_coven`, `left_coven`, `rank_changed`
 
 ### Combat
 

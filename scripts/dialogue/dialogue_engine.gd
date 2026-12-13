@@ -201,6 +201,9 @@ func _validate_choice_content(node: DialogueNode, choice: DialogueChoice, issues
 		if condition.type in ["flag", "flag_set", "value_compare"] and condition.flag.is_empty():
 			issues.append({"type": "missing_flag", "node_id": node.id,
 				"detail": "Choice '%s' has a %s condition with no flag." % [choice.id, condition.type]})
+		if condition.type in DialogueConditions.FACTION_TYPES and condition.faction_id == &"":
+			issues.append({"type": "missing_faction", "node_id": node.id,
+				"detail": "Choice '%s' has a %s condition with no faction." % [choice.id, condition.type]})
 		if condition.type == "any_of":
 			if condition.any_of.is_empty():
 				issues.append({"type": "empty_any_of", "node_id": node.id,
@@ -213,6 +216,9 @@ func _validate_choice_content(node: DialogueNode, choice: DialogueChoice, issues
 		elif effect.type in ["set_flag", "clear_flag", "set_value", "add_value"] and effect.flag.is_empty():
 			issues.append({"type": "missing_flag", "node_id": node.id,
 				"detail": "Choice '%s' has a %s effect with no flag." % [choice.id, effect.type]})
+		elif effect.type in DialogueChoiceEffect.FACTION_TYPES and effect.faction_id == &"":
+			issues.append({"type": "missing_faction", "node_id": node.id,
+				"detail": "Choice '%s' has a %s effect with no faction." % [choice.id, effect.type]})
 
 
 func _reachable_nodes(definition: DialogueDefinition) -> Dictionary:

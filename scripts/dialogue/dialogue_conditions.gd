@@ -10,7 +10,10 @@ extends RefCounted
 ## Condition types the engine evaluates itself. Anything else is delegated to
 ## [method DialogueContext.evaluate_custom_condition].
 const BUILT_IN_TYPES:Array[String] = ["flag", "flag_set", "value_compare", "any_of", "faction_min",
+	"faction_member", "faction_rank_min",
 	"quest_status", "has_item", "skill_min", "companion_recruited", "companion_affinity_min"]
+## Condition types that read [member DialogueChoiceCondition.faction_id].
+const FACTION_TYPES:Array[String] = ["faction_min", "faction_member", "faction_rank_min"]
 ## Nesting limit for "any_of" groups (guards against self-referencing resources).
 const MAX_DEPTH := 8
 
@@ -53,6 +56,10 @@ static func _evaluate(condition: DialogueChoiceCondition, context: DialogueConte
 			return false
 		"faction_min":
 			return context.get_faction_reputation(condition.faction_id) >= condition.min_value
+		"faction_member":
+			return context.get_faction_rank(condition.faction_id) > 0
+		"faction_rank_min":
+			return context.get_faction_rank(condition.faction_id) >= maxi(condition.min_value, 1)
 		"quest_status":
 			return context.get_quest_status(condition.quest_id) == condition.quest_status
 		"has_item":

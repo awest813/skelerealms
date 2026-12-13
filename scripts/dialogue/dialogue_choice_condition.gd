@@ -6,7 +6,7 @@ extends Resource
 
 
 ## The condition type. Built-in types: "flag", "flag_set", "value_compare",
-## "any_of", "faction_min", "quest_status", "has_item", "skill_min",
+## "any_of", "faction_min", "faction_member", "faction_rank_min", "quest_status", "has_item", "skill_min",
 ## "companion_recruited", "companion_affinity_min".
 @export var type: String = "flag"
 ## Invert the result (e.g. "flag_set" + negate = "flag has never been set").
@@ -35,9 +35,11 @@ extends Resource
 @export var any_of: Array[Resource] = []
 
 # ── Faction condition ──
-## Coven/faction ID (when type == "faction_min").
+## Coven/faction ID (when type is "faction_min", "faction_member" or
+## "faction_rank_min").
 @export var faction_id: StringName
-## Minimum reputation required (when type == "faction_min" or "skill_min").
+## Minimum reputation ("faction_min"), rank ("faction_rank_min"; at least 1)
+## or skill level ("skill_min") required.
 @export var min_value: int = 0
 
 # ── Quest condition ──

@@ -39,20 +39,54 @@ func set_flag(flag: String, value: bool) -> void:
 	set_value(flag, value)
 
 
-## Get the player's reputation with a coven/faction.
+## Get the player's reputation with a coven/faction: the coven's opinion of
+## the player coven ([method CovenSystem.get_reputation]). Override this if
+## your game tracks reputation differently.
 func get_faction_reputation(faction_id: StringName) -> int:
-	var coven: Coven = CovenSystem.get_coven(faction_id)
-	if not coven:
-		return 0
-	# Default implementation: return the coven's opinion of the player coven.
-	# Override this if your game tracks per-entity reputation differently.
-	var opinions := coven.get_coven_opinions([&"Player"])
-	return opinions[0] if opinions.size() > 0 else 0
+	return CovenSystem.get_reputation(faction_id)
 
 
-## Adjust the player's reputation with a coven/faction.
+## Adjust the player's reputation with a coven/faction (clamped).
 func adjust_faction_reputation(faction_id: StringName, amount: int) -> void:
-	CovenSystem.change_opinion(faction_id, &"Player", amount)
+	CovenSystem.change_reputation(faction_id, amount)
+
+
+## The player's rank in a coven, or 0 when not a member.
+func get_faction_rank(faction_id: StringName) -> int:
+	var player := find_player()
+	return CovenSystem.get_rank(player, faction_id) if player else 0
+
+
+## Set the player's rank in a coven. A rank below 0 leaves the coven; 0 joins
+## at the coven's lowest rank. With [param join_only], an existing member
+## keeps their rank (joining twice never demotes).
+func set_faction_rank(faction_id: StringName, rank: int, join_only: bool = false) -> void:
+	var player := find_player()
+	if player == null:
+		push_warning("DialogueContext: no player entity to change faction '%s'." % faction_id)
+		return
+	if rank < 0:
+		CovenSystem.leave(player, faction_id)
+	elif not (join_only and CovenSystem.get_rank(player, faction_id) > 0):
+		CovenSystem.join(player, faction_id, rank)
+
+
+## Promote ([param step] 1) or demote (-1) the player one rank in a coven
+## they belong to.
+func step_faction_rank(faction_id: StringName, step: int) -> void:
+	var player := find_player()
+	var cc := player.get_node_or_null(^"CovensComponent") as CovensComponent if player else null
+	if cc == null or not cc.is_in_coven(faction_id):
+		return
+	if step > 0:
+		cc.promote(faction_id)
+	else:
+		cc.demote(faction_id)
+
+
+## The player entity (the first entity with a PlayerComponent), or null.
+func find_player() -> SKEntity:
+	return CovenSystem.find_player()
 
 
 ## Get the status of a quest.

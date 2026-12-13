@@ -329,6 +329,14 @@ func _apply_effect_list(effects: Array[DialogueChoiceEffect], payments_taken: bo
 				_context.set_value(effect.flag, ContinuityFlags.to_number(_context.get_value(effect.flag, 0.0)) + effect.value)
 			"faction_delta":
 				_context.adjust_faction_reputation(effect.faction_id, effect.amount)
+			"faction_join":
+				_context.set_faction_rank(effect.faction_id, maxi(effect.amount, 0), true)
+			"faction_leave":
+				_context.set_faction_rank(effect.faction_id, -1)
+			"faction_promote":
+				_context.step_faction_rank(effect.faction_id, 1)
+			"faction_demote":
+				_context.step_faction_rank(effect.faction_id, -1)
 			"emit_event":
 				_context.emit_event(effect.event_id)
 			"activate_quest":

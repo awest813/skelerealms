@@ -62,14 +62,22 @@ func _process_crime_queue() -> void:
 	for crime in crime_queue:
 		if crime.victim == "":
 			continue
-		# add crime to covens
-		var victim_entity = SKEntityManager.instance.get_entity(crime.victim)
-		if not victim_entity:
-			continue
-		var cc = victim_entity.get_component("CovensComponent")
-		if cc:
+		# add crime to covens: the victim's covens, or the coven itself when the
+		# victim is a faction (faction-owned property).
+		var victim_covens:Array = []
+		var victim_coven := CovenSystem.get_coven(StringName(crime.victim))
+		if victim_coven:
+			victim_covens = [victim_coven.coven_id]
+		else:
+			var victim_entity = SKEntityManager.instance.get_entity(crime.victim) if SKEntityManager.instance else null
+			if not victim_entity:
+				continue
+			var cc = victim_entity.get_node_or_null(^"CovensComponent")
+			if cc:
+				victim_covens = (cc as CovensComponent).covens.keys()
+		if not victim_covens.is_empty():
 			var affected:Array[StringName] = []
-			for coven: StringName in (cc as CovensComponent).covens:
+			for coven: StringName in victim_covens:
 				## Skip if the coven is not loaded or doesn't track crime
 				var coven_data := CovenSystem.get_coven(coven)
 				if not coven_data or not coven_data.track_crime:
