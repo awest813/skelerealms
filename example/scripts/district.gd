@@ -5,17 +5,26 @@ const Cell := preload("res://scripts/district_cell.gd")
 const WORLD_ID := &"burnside_district"
 const QUEST_ID := &"burnside_dispatch"
 const CAMP_ID := &"burnside_0"
+const SENTRY_ID := &"burnside_sentry"
+const PACKET_ID := &"burnside_packet"
+const SENTRY_SCENE := preload("res://entities/burnside_sentry.tscn")
+const PACKET_SCENE := preload("res://entities/burnside_packet.tscn")
 const START := Vector3(16, 3, 32)
-const CELL_COUNT := 6
+@export_range(6, 32) var columns := 6
+@export_range(1, 32) var rows := 1
 
 @export var save_slot := "burnside_district"
 var ready_to_play := false
 var restoring := false
-var sentry_disabled := false
-var dispatch_recovered := false
+var manager:SKEntityManager
+var sentry_disabled:bool:
+	get: return _sentry_vitals().is_dead
+var dispatch_recovered:bool:
+	get: return manager.removed_entities.has(PACKET_ID)
 var streamer:CellStreamer
 var walker:CharacterBody3D
 var scout:NavigationAgent3D
+var map:SKMapManager
 var camera:Camera3D
 var automated := false
 var drive := Vector2.ZERO
@@ -23,13 +32,25 @@ var fast := false
 var _camp:Node3D
 var _hud:Label
 var _message := "Find the sentry and recover the dispatch."
+var _pulse := CombatAction.new()
 
 func _ready() -> void:
 	add_to_group("savegame_other")
 	GameInfo.world = WORLD_ID
-	# SaveSystem coordinates restoration through the active entity registry,
-	# even in a scene whose current durable objects are world-level records.
-	add_child(SKEntityManager.new())
+	manager = SKEntityManager.new()
+	add_child(manager)
+	# A new district begins from its authored templates. Use the entity resolver
+	# after explicit restore, when it has the chosen slot's snapshot.
+	manager.add_entity(SENTRY_SCENE)
+	manager.add_entity(PACKET_SCENE)
+	map = SKMapManager.new()
+	map.name = "BurnsideMap"
+	map.persist_exploration = true
+	add_child(map)
+	_pulse.action_type = CombatAction.ActionType.RANGED
+	_pulse.crit_chance = 0
+	_pulse.hitscan_range = 7
+	_pulse.base_damage.assign({&"pulse": 50.0})
 	_register_quest()
 	_make_player()
 	_make_presentation()
@@ -43,16 +64,20 @@ func _ready() -> void:
 	space.cell_size = Cell.SIZE
 	space.active_radius = 1
 	space.preload_radius = 2
-	for index in CELL_COUNT:
-		var cell := CellDefinition.new()
-		cell.id = StringName("burnside_%d" % index)
-		cell.grid_position = Vector2i(index, 0)
-		cell.scene_path = "res://district_cell.tscn"
-		space.cells.append(cell)
+	for row in rows:
+		for column in columns:
+			var cell := CellDefinition.new()
+			cell.id = cell_id(Vector2i(column, row))
+			cell.grid_position = Vector2i(column, row)
+			cell.scene_path = "res://district_cell.tscn"
+			space.cells.append(cell)
 	streamer.start(space)
-	streamer._manager.max_cached_chunks = 5
+	streamer._manager.max_cached_chunks = 5 if rows == 1 else 25
 	await _mount_player_area()
 	ready_to_play = true
+
+func cell_id(coords:Vector2i) -> StringName:
+	return StringName("burnside_%d" % coords.x if coords.y == 0 else "burnside_%d_%d" % [coords.x, coords.y])
 
 func _register_quest() -> void:
 	var definition := QuestDefinition.new()
@@ -61,12 +86,13 @@ func _register_quest() -> void:
 	var disable := QuestNodeDefinition.new()
 	disable.id = &"disable_sentry"
 	disable.description = "Disable the camp sentry."
-	disable.target_id = &"burnside_sentry"
+	disable.target_id = SENTRY_ID
+	disable.trigger_type = "kill"
 	var recover := QuestNodeDefinition.new()
 	recover.id = &"recover_dispatch"
 	recover.description = "Recover the dispatch from the camp."
 	recover.trigger_type = "pickup"
-	recover.target_id = &"burnside_packet"
+	recover.target_id = PACKET_ID
 	recover.prerequisites = [disable.id]
 	definition.nodes = [disable, recover]
 	definition.start_node_ids = [disable.id]
@@ -124,24 +150,42 @@ func _physics_process(delta:float) -> void:
 		return
 	var input := drive if automated else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var speed := 28.0 if (fast if automated else Input.is_physical_key_pressed(KEY_SHIFT)) else 5.0
-	var target := Vector3(clampf(walker.position.x + input.x * speed * delta, 1, CELL_COUNT * Cell.SIZE - 1), 0,
-		clampf(walker.position.z + input.y * speed * delta, 1, Cell.SIZE - 1))
+	var target := Vector3(clampf(walker.position.x + input.x * speed * delta, 1, columns * Cell.SIZE - 1), 0,
+		clampf(walker.position.z + input.y * speed * delta, 1, rows * Cell.SIZE - 1))
 	var velocity := (target - Vector3(walker.position.x, 0, walker.position.z)) / delta
 	velocity.y = walker.velocity.y - 18.0 * delta
 	walker.velocity = velocity
 	walker.move_and_slide()
+	_discover_position()
+
+func _discover_position() -> void:
+	var coords := SKChunkUtils.world_to_chunk_coords(walker.position, Cell.SIZE)
+	map.discover(WORLD_ID, cell_id(coords))
 
 func _process(_delta:float) -> void:
 	if not ready_to_play:
 		return
-	_hud.text = "BURNSIDE DISTRICT · %d / %d cells mounted\nWASD move · Shift fast travel test · E interact · F5 save · F9 load\n%s" % [
-		streamer.loaded_cells().size(), CELL_COUNT, _message]
+	var waypoint:Variant = map.get_waypoint(WORLD_ID)
+	var guidance := ""
+	if waypoint is Vector3:
+		var offset:Vector3 = waypoint - walker.position
+		guidance = " · waypoint %.0f m (%s, %s)" % [
+			Vector2(offset.x, offset.z).length(),
+			"%.0f m %s" % [absf(offset.x), "east" if offset.x >= 0 else "west"],
+			"%.0f m %s" % [absf(offset.z), "south" if offset.z >= 0 else "north"]]
+	_hud.text = "BURNSIDE DISTRICT · %d / %d explored%s\nWASD move · Shift sprint · E interact · P toggle pin · F5 save · F9 load\n%s" % [
+		map.discovered_count(WORLD_ID), columns * rows, guidance, _message]
 
 func _unhandled_input(event:InputEvent) -> void:
 	if not ready_to_play or restoring or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
 		KEY_E: interact()
+		KEY_P:
+			if map.get_waypoint(WORLD_ID) == null:
+				map.set_waypoint(WORLD_ID, walker.position)
+			else:
+				map.clear_waypoint(WORLD_ID)
 		KEY_F5: _message = "Saved." if SaveSystem.save(save_slot) else "Save failed."
 		KEY_F9: _message = "Restoring district…" if SaveSystem.load_slot(save_slot) else "No readable save."
 
@@ -152,17 +196,27 @@ func interact() -> bool:
 	if walker.position.distance_to(interaction_point) > 4:
 		return false
 	if not sentry_disabled:
-		sentry_disabled = true
-		QuestSystem.report_custom(&"burnside_sentry")
+		var start := walker.position + Vector3.UP
+		var target := manager.get_entity(SENTRY_ID).position + Vector3.UP
+		var exclusions:Array[RID] = [walker.get_rid()]
+		HitPipeline.resolve_hitscan(get_world_3d().direct_space_state, start, target - start, _pulse,
+			"", &"burnside_pulse", exclusions)
+		if not sentry_disabled:
+			_message = "Sentry health %.0f. Press E to fire again." % _sentry_vitals().vitals.health
+			return true
+		QuestSystem.report_kill(SENTRY_ID)
 		_message = "Sentry disabled. Press E to recover the dispatch."
 	elif not dispatch_recovered:
-		dispatch_recovered = true
-		QuestSystem.report_pickup(&"burnside_packet")
+		manager.remove_entity(PACKET_ID)
+		QuestSystem.report_pickup(PACKET_ID)
 		_message = "Dispatch recovered. Follow the road east, then return to the camp."
 	else:
 		return false
 	_sync_camp(true)
 	return true
+
+func _sentry_vitals() -> VitalsComponent:
+	return manager.get_entity(SENTRY_ID).get_node("VitalsComponent") as VitalsComponent
 
 func _mount_player_area() -> void:
 	streamer.origin_node = null
@@ -172,7 +226,7 @@ func _mount_player_area() -> void:
 	streamer.origin_node = walker
 
 func _sync_camp(refresh:bool = false) -> void:
-	# Cell scenes have no persistent gameplay authority. Build the camp view from saved flags.
+	# Cell scenes own the view and hurtbox. The entity registry owns gameplay state.
 	var cell := streamer.get_mounted_cell(CAMP_ID)
 	if is_instance_valid(_camp):
 		if _camp.get_parent() == cell and not refresh:
@@ -186,10 +240,22 @@ func _sync_camp(refresh:bool = false) -> void:
 	cell.add_child(_camp)
 	_box(_camp, Vector3(0, 1.5, 2), Vector3(7, 3, 4), Color("#89745d"))
 	if not sentry_disabled:
-		var sentry := _box(_camp, Vector3(-1.5, 1, -4), Vector3(0.7, 2, 0.7), Color("#b9473c"))
+		var sentry_position := manager.get_entity(SENTRY_ID).position - _camp.global_position + Vector3.UP
+		var sentry := _box(_camp, sentry_position, Vector3(0.7, 2, 0.7), Color("#b9473c"))
 		sentry.name = "Sentry"
+		var hurtbox := SKHurtbox.new()
+		hurtbox.owner_entity_ref = SENTRY_ID
+		hurtbox.collision_layer = 4
+		hurtbox.collision_mask = 0
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(0.7, 2, 0.7)
+		collision.shape = shape
+		hurtbox.add_child(collision)
+		sentry.add_child(hurtbox)
 	if not dispatch_recovered:
-		var packet := _box(_camp, Vector3(1.5, 0.35, -4), Vector3(0.8, 0.7, 0.8), Color("#d6b050"))
+		var packet_position := manager.get_entity(PACKET_ID).position - _camp.global_position
+		var packet := _box(_camp, packet_position, Vector3(0.8, 0.7, 0.8), Color("#d6b050"))
 		packet.name = "Dispatch"
 
 func _box(parent:Node3D, position_value:Vector3, size:Vector3, color:Color) -> MeshInstance3D:
@@ -205,19 +271,23 @@ func _box(parent:Node3D, position_value:Vector3, size:Vector3, color:Color) -> M
 	return visual
 
 func save() -> Dictionary:
-	return {"x": walker.position.x, "z": walker.position.z,
-		"sentry_disabled": sentry_disabled, "dispatch_recovered": dispatch_recovered}
+	return {"x": walker.position.x, "z": walker.position.z}
 
 func load_data(data:Dictionary) -> void:
 	restoring = true
-	sentry_disabled = data.get("sentry_disabled", false) == true
-	dispatch_recovered = sentry_disabled and data.get("dispatch_recovered", false) == true
-	var x := _coordinate(data.get("x"), START.x, CELL_COUNT * Cell.SIZE - 1)
-	var z := _coordinate(data.get("z"), START.z, Cell.SIZE - 1)
+	# Import the two flags written by the original district fixture.
+	if data.get("sentry_disabled", false) == true:
+		_sentry_vitals().set_health(0)
+		if data.get("dispatch_recovered", false) == true and not dispatch_recovered:
+			manager.get_entity(PACKET_ID)
+			manager.remove_entity(PACKET_ID)
+	var x := _coordinate(data.get("x"), START.x, columns * Cell.SIZE - 1)
+	var z := _coordinate(data.get("z"), START.z, rows * Cell.SIZE - 1)
 	walker.position = Vector3(x, Cell.height_at(x) + 0.2, z)
 	walker.velocity = Vector3.ZERO
 	await _mount_player_area()
 	_sync_camp(true)
+	_discover_position()
 	_message = "Dispatch already recovered." if dispatch_recovered else "Find the sentry and recover the dispatch."
 	restoring = false
 

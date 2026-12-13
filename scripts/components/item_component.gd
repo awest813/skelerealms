@@ -162,13 +162,15 @@ func move_to_inventory(refID:StringName) -> void:
 		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
 		drop()
 		return
+	if contained_inventory == refID or not target_ic.has_item_space():
+		return
 
-	# remove from inventory if we are in one
 	if in_inventory:
 		var source := mgr.get_entity(contained_inventory)
 		var source_ic := source.get_component("InventoryComponent") as InventoryComponent if source else null
 		if source_ic:
-			source_ic.remove_from_inventory(parent_entity.name)
+			source_ic.transfer_item_to(target_ic, parent_entity.name)
+			return
 
 	if not target_ic.add_to_inventory(parent_entity.name):
 		push_warning("ItemComponent: inventory '%s' refused item '%s'; dropping instead." % [refID, parent_entity.name])

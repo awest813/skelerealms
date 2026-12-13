@@ -1,5 +1,5 @@
 param(
-    [string]$GodotPath = '.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe',
+    [string]$GodotPath = '.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe',
     [string]$GutPath = '.local/gut-9.6.1/Gut-9.6.1/addons/gut',
     [ValidateRange(1, 10)][int]$Repeats = 2,
     [ValidateRange(30, 1800)][int]$TimeoutSeconds = 180
@@ -45,7 +45,7 @@ function Invoke-EngineStep([string]$Label, [string[]]$EngineArgs, [string]$Requi
         # GUT can report success even when a script aborts on a runtime error.
         # Expected validation push_error fixtures are allowed; script failures,
         # crashes, retained resources and leaked instances always fail the gate.
-        $diagnosticFailure = ($stdout + "`n" + $stderr) -match 'SCRIPT ERROR:|CrashHandlerException|ObjectDB instances leaked|resources still in use at exit'
+        $diagnosticFailure = ($stdout + "`n" + $stderr) -match 'SCRIPT ERROR:|CrashHandlerException|ObjectDB instances? (?:was |were )?leaked|resources still in use at exit'
         if ($Label -notlike 'framework-*' -and ($stdout + $stderr) -match 'ERROR:') { $diagnosticFailure = $true }
         $success = -not $timedOut -and $process.ExitCode -eq 0 -and -not $diagnosticFailure
         if ($RequiredOutput -and $stdout -notmatch $RequiredOutput) { $success = $false }
@@ -70,6 +70,8 @@ try {
     Invoke-EngineStep 'zombie-input-smoke' @('--headless', '--path', $hostDir, 'res://zombie_playback.tscn') 'ZOMBIE INPUT SMOKE: 0 failures'
     Invoke-EngineStep 'scifi-input-smoke' @('--headless', '--path', $hostDir, 'res://scifi_playback.tscn') 'SCIFI INPUT SMOKE: 0 failures'
     Invoke-EngineStep 'space-input-smoke' @('--headless', '--path', $hostDir, 'res://space_playback.tscn') 'SPACE INPUT SMOKE: 0 failures'
+    Invoke-EngineStep 'engine-features-input' @('--headless', '--path', $hostDir, 'res://engine_features_playback.tscn') 'ENGINE FEATURES INPUT: 0 failures'
+    Invoke-EngineStep 'aeternum-input' @('--headless', '--path', $hostDir, 'res://aeternum_blues_playback.tscn') 'AETERNUM INPUT: 0 failures'
     if ((Get-FrameworkFingerprint $repo).digest -ne $sourceFingerprint.digest) {
         throw 'Source changed during verification. Re-run against the final source.'
     }

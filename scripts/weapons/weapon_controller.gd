@@ -207,17 +207,20 @@ func apply_spread(direction: Vector3, degrees:float = -1.0) -> Vector3:
 
 
 ## Resolve a shot against the physics world through [HitPipeline], applying
-## spread and the weapon's condition damage scale. Returns the hit result.
+## spread and the weapon's condition damage scale. For a multi-ray shot,
+## returns the most effective hit while still resolving every ray.
 func resolve_shot(
 	space_state: PhysicsDirectSpaceState3D,
 	from: Vector3,
 	direction: Vector3,
 	exclude: Array[RID] = [],
+	up_hint: Vector3 = Vector3.UP,
 ) -> HitPipeline.HitResult:
 	if space_state == null: return HitPipeline.HitResult.MISSED
 	if not _shot_context.is_empty():
-		return HitPipeline.resolve_hitscan(space_state, from, apply_spread(direction, _shot_context.spread_degrees),
-			_shot_context.action, _shot_context.offender, _shot_context.weapon_id, exclude, _shot_context.damage_scale)
+		return HitPipeline.resolve_hitscan_pattern(space_state, from, apply_spread(direction, _shot_context.spread_degrees),
+			_shot_context.action, _shot_context.offender, _shot_context.weapon_id, exclude,
+			_shot_context.damage_scale, _shot_context.projectile_offsets, up_hint)
 	if not is_instance_valid(weapon_component) or weapon_component.equipped == null:
 		return HitPipeline.HitResult.MISSED
 	var def := weapon_component.equipped
@@ -227,7 +230,7 @@ func resolve_shot(
 	if weapon_component.parent_entity:
 		offender = weapon_component.parent_entity.name
 	var spread_dir := apply_spread(direction)
-	return HitPipeline.resolve_hitscan(
+	return HitPipeline.resolve_hitscan_pattern(
 		space_state, from, spread_dir, def.attack_action,
-		offender, def.id, exclude, weapon_component.get_damage_scale(),
+		offender, def.id, exclude, weapon_component.get_damage_scale(), def.projectile_offsets, up_hint,
 	)

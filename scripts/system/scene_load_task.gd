@@ -1,13 +1,12 @@
 class_name SKSceneLoadTask
 extends RefCounted
-## Internal worker-pool scene load. Only ResourceLoader runs on the worker;
-## scene instantiation and all gameplay state remain on the main thread.
+## Internal background scene load through Godot's threaded ResourceLoader.
+## Scene instantiation and all gameplay state remain on the main thread.
 ## A strong registry ensures abandoned callers cannot abandon an engine task.
 
 static var active_tasks:Array[RefCounted] = []
 static var _by_path:Dictionary[String, SKSceneLoadTask] = {}
 var _path:String
-var _task_id:int = -1
 var _joined:bool = false
 var _resource:Resource
 
@@ -26,23 +25,22 @@ static func request(path:String) -> SKSceneLoadTask:
 		task._resource = ResourceLoader.load(path, "PackedScene")
 		task._joined = true
 		return task
+	# One request per scene path. Each successful request is collected in wait().
+	if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
+		task._joined = true
+		return task
 	_by_path[path] = task
 	active_tasks.append(task)
-	task._task_id = WorkerThreadPool.add_task(task._load.bind(path), false, "Skelerealms scene load")
 	return task
 
-func _load(path:String) -> void:
-	_resource = ResourceLoader.load(path, "PackedScene")
-
 func poll() -> bool:
-	if not _joined and WorkerThreadPool.is_task_completed(_task_id):
+	if not _joined and ResourceLoader.load_threaded_get_status(_path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		wait()
 	return _joined
 
 func wait() -> void:
 	if _joined: return
-	WorkerThreadPool.wait_for_task_completion(_task_id)
-	_task_id = -1
+	_resource = ResourceLoader.load_threaded_get(_path)
 	_joined = true
 	active_tasks.erase(self)
 	if _by_path.get(_path) == self: _by_path.erase(_path)

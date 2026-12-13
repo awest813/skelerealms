@@ -42,6 +42,14 @@ extends Node3D
 ## Volume offset (dB) applied to footstep sounds while crouching.
 @export var crouch_volume_db: float = -60.0
 
+@export_group("AI Hearing")
+## Optional emitter scoped to the NPC listeners' world. Steps still emit
+## gameplay noise when the scene has no audio samples.
+@export var noise_emitter:AudioEventEmitter
+@export_range(0.0, 100.0, 0.1, "or_greater") var walk_noise_radius:float = 0.0
+@export_range(0.0, 100.0, 0.1, "or_greater") var sprint_noise_radius:float = 0.0
+@export_range(0.0, 100.0, 0.1, "or_greater") var crouch_noise_radius:float = 0.0
+
 ## Cache: child name → AudioStreamPlayer3D
 var _players: Dictionary[StringName, AudioStreamPlayer3D] = {}
 
@@ -55,6 +63,14 @@ func _ready() -> void:
 ## [param volume_db] overrides the automatic walk/sprint/crouch selection; pass
 ## [code]NAN[/code] (the default) to use [member walk_volume_db].
 func play_footstep(volume_db: float = NAN) -> void:
+	_play_step(walk_volume_db if is_nan(volume_db) else volume_db, walk_noise_radius)
+
+
+func _play_step(volume_db:float, noise_radius:float) -> void:
+	if is_instance_valid(noise_emitter) and noise_radius > 0.0:
+		noise_emitter.emit_noise_at(global_position, noise_radius, &"footstep")
+	if _players.is_empty():
+		return
 	var surface_group := _detect_surface_group()
 	var player := _players.get(surface_group, null)
 	if not player:
@@ -62,21 +78,18 @@ func play_footstep(volume_db: float = NAN) -> void:
 	if not player:
 		return  # No matching or fallback audio player.
 
-	if is_nan(volume_db):
-		volume_db = walk_volume_db
-
 	player.volume_db = volume_db
 	player.play()
 
 
 ## Play a footstep at sprint volume.
 func play_footstep_sprint() -> void:
-	play_footstep(sprint_volume_db)
+	_play_step(sprint_volume_db, sprint_noise_radius)
 
 
 ## Play a footstep at crouch volume.
 func play_footstep_crouch() -> void:
-	play_footstep(crouch_volume_db)
+	_play_step(crouch_volume_db, crouch_noise_radius)
 
 
 ## Return the [StringName] of the surface group detected below this node, or

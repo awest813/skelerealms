@@ -51,7 +51,7 @@ func _quad(surface:SurfaceTool, x:float, near_z:float, far_z:float, color:Color)
 
 func _add_foliage() -> void:
 	var random := RandomNumberGenerator.new()
-	random.seed = 733 + int(position.x)
+	random.seed = 733 + int(position.x) + int(position.z) * 257
 	var trees:Array[Vector3] = []
 	for index in 36:
 		var x := random.randf_range(-30, 30)

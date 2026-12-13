@@ -1,7 +1,6 @@
 # Skelerealms documentation
 
-> Windows / Godot 4.6.3 · plugin `1.6.0` · 806 tests / 5,290
-> assertions verified on 2026-11-20.
+> Windows / Godot 4.7.2 · plugin `1.6.0` · 829 tests / 5,459 assertions.
 
 Skelerealms is an extensible, genre-agnostic framework for persistent open-world
 RPGs. It provides the world simulation, character, combat, narrative, UI and
@@ -176,9 +175,9 @@ requires, and a game can replace default AI modules, UI and content freely.
 ## Current state
 
 - **Plugin version:** `1.6.0`.
-- **Production engine:** Godot 4.6.3 on Windows, with GUT 9.6.1.
-- **Tests:** 806 tests / 5,290 assertions across 48 scripts, exit code 0 with no
-  leaked-instance or retained-resource warnings (2026-11-20). See the
+- **Production engine:** Godot 4.7.2 on Windows, with GUT 9.6.1.
+- **Tests:** 829 tests and 5,459 assertions per run, exit code 0 with no
+  leaked-instance or retained-resource warnings. See the
   [production readiness contract](architecture/production_readiness.md) for evidence and limitations.
 - **Post-1.0 work:** Phase 12 is complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and

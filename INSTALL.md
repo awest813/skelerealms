@@ -1,12 +1,20 @@
 # Install Skelerealms 1.6.0
 
-The production validation profile is Windows with Godot 4.6.3. See
+The production validation profile is Windows with Godot 4.7.2. See
 [production readiness](docs/architecture/production_readiness.md) for scope.
 
 For a packaged addon ZIP, extract its `addons/skelerealms` directory into your
-Godot project, enable the plugin, and follow the
-[quick start](docs/user%20guide/quick_start.md) for settings and autoloads. Keep
-the directory name `skelerealms`; scenes and scripts use that addon path.
+Godot project. Keep the directory name `skelerealms` so Godot can resolve the
+addon's scenes and scripts. With Godot closed, run the setup command from your
+project directory in PowerShell 7.
+
+```powershell
+& ./addons/skelerealms/tools/install_addon.ps1 -ProjectPath .
+```
+
+Setup registers the required autoloads and enables the editor plugin before
+Godot first imports it. Follow the [quick start](docs/user%20guide/quick_start.md)
+to configure the game and open it in Godot.
 
 The addon package includes source, editor tools, documentation and the original
 MIT license. For the playable examples and full verification suite, use the
@@ -19,6 +27,14 @@ they are not standalone platform executables.
 Pin the framework and engine versions for a game release. Save schema 3 reads
 older schemas through migrations; older framework versions cannot load schema-3
 saves. Preserve a backup before upgrading a game project.
+
+To verify Windows x86-64 standalone exports, extract
+`templates/windows_release_x86_64.exe` from the
+[Godot 4.7.2 export templates](https://godotengine.org/download/archive/4.7.2-stable/).
+Run `./tools/verify_windows_standalone.ps1 -WindowsTemplate <repository-relative-path>`.
+It builds embedded world and flight test executables, runs their normal startup
+scenes, and builds a playable Burnside executable with the license. Results
+and SHA-256 values are under `.local/windows_standalone`.
 
 The adjacent `*.manifest.json` records the archive's SHA-256, source fingerprint
 and verification report. Check the ZIP's hash with `Get-FileHash -Algorithm SHA256`

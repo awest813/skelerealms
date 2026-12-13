@@ -15,18 +15,18 @@ var following: bool = true
 ## Relationship score, -100..100. Milestones live in CompanionSystem.
 var affinity: int = 0
 ## Where dismissed companions return. Captured at recruitment when empty.
-var home_world: String = ""
+@export var home_world: String = ""
 ## See home_world.
-var home_position: Vector3 = Vector3.ZERO
+@export var home_position: Vector3 = Vector3.ZERO
 ## Max item count in the companion's InventoryComponent for trade/give flows.
-var carry_capacity: int = 30
+@export_range(0, 1000, 1, "or_greater") var carry_capacity: int = 30
 ## Game-defined perk id granted at high affinity. Applied by the game
 ## (e.g. via EffectsComponent) when CompanionSystem reports the milestone.
 var affinity_perk_id: StringName
 ## Desired trailing distance in metres.
-var follow_distance: float = 3.0
+@export_range(0, 30) var follow_distance: float = 3.0
 ## Beyond this distance the companion catches up by teleport instead of walking.
-var catchup_distance: float = 60.0
+@export_range(0, 300) var catchup_distance: float = 60.0
 
 
 func _init() -> void:
@@ -45,7 +45,7 @@ func cargo_count() -> int:
 
 ## Whether n more items fit under carry_capacity.
 func can_carry(extra: int = 1) -> bool:
-	return cargo_count() + extra <= carry_capacity
+	return extra >= 0 and extra <= carry_capacity - cargo_count()
 
 
 func save() -> Dictionary:
@@ -67,9 +67,12 @@ func load_data(data: Dictionary) -> void:
 	following = bool(data.get("following", true))
 	affinity = clampi(int(data.get("affinity", 0)), -100, 100)
 	home_world = str(data.get("home_world", ""))
-	var pos: Array = data.get("home_position", [])
-	if pos.size() >= 3:
-		home_position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	var pos: Variant = data.get("home_position", [])
+	home_position = Vector3.ZERO
+	if pos is Array and pos.size() >= 3 and pos.slice(0, 3).all(func(value:Variant): return typeof(value) in [TYPE_INT, TYPE_FLOAT]):
+		var point := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+		if point.is_finite():
+			home_position = point
 	carry_capacity = maxi(0, int(data.get("carry_capacity", 30)))
 	affinity_perk_id = StringName(str(data.get("affinity_perk_id", "")))
 	follow_distance = maxf(0.0, float(data.get("follow_distance", 3.0)))

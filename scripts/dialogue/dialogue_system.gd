@@ -27,6 +27,11 @@ var scene_participant_provider: Callable = func(participants: Array) -> Array: r
 
 func _ready() -> void:
 	add_to_group("savegame_gameinfo")
+	var config := SkeleRealmsGlobal.config
+	if config:
+		for definition in config.dialogues:
+			if definition and not definition.id.is_empty() and not has_dialogue(definition.id):
+				register_dialogue(definition)
 
 
 ## Register a [DialogueDefinition] resource with the engine.

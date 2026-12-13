@@ -14,11 +14,21 @@ const DialogueEditorPlugin = preload("res://addons/skelerealms/tools/dialogue_ed
 const DialogueEditor = preload("res://addons/skelerealms/tools/dialogue_editor.gd")
 const CovenMatrixPlugin = preload("res://addons/skelerealms/tools/coven_matrix_plugin.gd")
 const CovenMatrix = preload("res://addons/skelerealms/tools/coven_matrix.gd")
+const WorldEditor = preload("res://addons/skelerealms/tools/world_editor.gd")
+const WorldEditorPlugin = preload("res://addons/skelerealms/tools/world_editor_plugin.gd")
+const WorldObjects = preload("res://addons/skelerealms/tools/world_editor_palette.gd")
+const AuthoringWorkspace = preload("res://addons/skelerealms/tools/authoring_workspace.gd")
+const ContentBrowser = preload("res://addons/skelerealms/tools/content_browser.gd")
+const RecordIdInspector = preload("res://addons/skelerealms/tools/record_id_inspector.gd")
+const LootTableInspector = preload("res://addons/skelerealms/tools/loot_table_inspector.gd")
+const SpellEffectInspector = preload("res://addons/skelerealms/tools/spell_effect_inspector.gd")
+const SpawnPointInspector = preload("res://addons/skelerealms/tools/spawn_point_inspector.gd")
 const SaveInspector = preload("res://addons/skelerealms/tools/save_inspector.gd")
 const PluginMigrationRegistry = preload("res://addons/skelerealms/scripts/system/plugin_migration_registry.gd")
 
 ## Plugin version — keep in sync with plugin.cfg.
 const PLUGIN_VERSION := "1.6.0"
+const AUTOLOAD_MANIFEST := "res://addons/skelerealms/tools/runtime_autoloads.cfg"
 var _autoload_paths:Dictionary = {}
 
 ## Container we add the toolbar to
@@ -57,21 +67,27 @@ var quest_editor_plugin := QuestEditorPlugin.new()
 var dialogue_editor_plugin := DialogueEditorPlugin.new()
 var coven_matrix_plugin := CovenMatrixPlugin.new()
 
-var se_w: Window
+var _workspace:AuthoringWorkspace
 var se: Control
-var _quest_editor_w: Window
-var _quest_editor: Control
-var _dialogue_editor_w: Window
-var _dialogue_editor: Control
-var _coven_matrix_w: Window
-var _coven_matrix: Control
+var _quest_editor:QuestEditor
+var _dialogue_editor:DialogueEditor
+var _coven_matrix:CovenMatrix
 var _save_inspector: Control
+var _world_editor:WorldEditor
+var _world_editor_plugin := WorldEditorPlugin.new()
+var _world_objects:WorldObjects
+var _content_browser:ContentBrowser
+var _record_id_inspector:RecordIdInspector
+var _loot_table_inspector:LootTableInspector
+var _spell_effect_inspector:SpellEffectInspector
+var _spawn_point_inspector:SpawnPointInspector
 
 
 func _enter_tree() -> void:
 	# Run pending project-level migrations before any other plugin setup so
 	# autoloads and inspector plugins see the already-upgraded ProjectSettings.
 	_run_plugin_migrations()
+	_ensure_project_defaults()
 	# gizmos
 	add_node_3d_gizmo_plugin(point_gizmo)
 	add_inspector_plugin(door_jump_plugin)
@@ -81,80 +97,85 @@ func _enter_tree() -> void:
 	add_inspector_plugin(quest_editor_plugin)
 	add_inspector_plugin(dialogue_editor_plugin)
 	add_inspector_plugin(coven_matrix_plugin)
+	add_inspector_plugin(_world_editor_plugin)
 	# autoload
-	_ensure_autoload("SkeleRealmsGlobal", "res://addons/skelerealms/scripts/sk_global.gd")
-	_ensure_autoload("CovenSystem", "res://addons/skelerealms/scripts/covens/coven_system.gd")
-	_ensure_autoload("GameInfo", "res://addons/skelerealms/scripts/system/game_info.gd")
-	_ensure_autoload("SaveSystem", "res://addons/skelerealms/scripts/system/save_system.gd")
-	_ensure_autoload("CrimeMaster", "res://addons/skelerealms/scripts/crime/crime_master.gd")
-	_ensure_autoload("DeviceNetwork", "res://addons/skelerealms/scripts/misc/device_network.gd")
-	_ensure_autoload("QuestSystem", "res://addons/skelerealms/scripts/quests/quest_system.gd")
-	_ensure_autoload("RadiantSystem", "res://addons/skelerealms/scripts/radiant/radiant_system.gd")
-	_ensure_autoload("DialogueSystem", "res://addons/skelerealms/scripts/dialogue/dialogue_system.gd")
-	_ensure_autoload("BarkSystem", "res://addons/skelerealms/scripts/dialogue/bark_system.gd")
-	_ensure_autoload("CompanionSystem", "res://addons/skelerealms/scripts/companions/companion_system.gd")
-	_ensure_autoload("PerkSystem", "res://addons/skelerealms/scripts/progression/perk_system.gd")
-	_ensure_autoload("SpawnTrackerManager", "res://addons/skelerealms/scripts/system/spawn_tracker_manager.gd")
-	_ensure_autoload("ModLoader", "res://addons/skelerealms/scripts/mods/mod_loader.gd")
-	_ensure_autoload("SKUIManager", "res://addons/skelerealms/scripts/ui/ui_manager.gd")
+	_register_autoloads()
 	
-	se_w = Window.new()
-	se = ScheduleEditorPlugin.ScheduleEditor.instantiate()
-	se_w.add_child(se)
-	EditorInterface.get_base_control().add_child(se_w)
-	se_w.hide()
-	
-	se_plugin.request_open.connect(func(events: Array[ScheduleEvent]) -> void:
-		se.edit(events)
-		se_w.popup_centered(Vector2i(1920, 1080))
-		)
+	_workspace = AuthoringWorkspace.new()
+	_workspace.name = "SkelerealmsAuthoringWorkspace"
+	_workspace.custom_minimum_size.y = 300
+	add_control_to_bottom_panel(_workspace, "Skelerealms")
+	_workspace.reveal_requested.connect(func(): make_bottom_panel_item_visible(_workspace))
 
-	# Quest editor window
-	_quest_editor_w = Window.new()
-	_quest_editor_w.title = "Quest Graph Editor"
-	_quest_editor_w.close_requested.connect(_quest_editor_w.hide)
+	_content_browser = ContentBrowser.new()
+	_content_browser.open_requested.connect(_open_content_record)
+	_workspace.add_page(_content_browser, "Content")
+
+	_world_objects = WorldObjects.new()
+	_world_objects.undo = get_undo_redo()
+	add_dock(_world_objects)
+	main_screen_changed.connect(_clear_placement_on_screen_change)
+	_world_editor = WorldEditor.new()
+	_world_editor.undo = get_undo_redo()
+	_world_editor._palette = _world_objects
+	door_jump_plugin.world_editor = _world_editor
+	_world_editor_plugin.set_arrival_host = _world_editor.set_door_arrival_host
+	_workspace.add_page(_world_editor, "World")
+	_world_objects.world_uses_requested.connect(_world_editor.find_asset_uses)
+	scene_changed.connect(_world_editor.scene_opened)
+	scene_saved.connect(_world_editor.persist_terrain_changes)
+	resource_saved.connect(_world_editor.resource_saved)
+	_world_editor_plugin.request_open.connect(func(definition:WorldspaceDefinition):
+		_world_editor.edit(definition)
+		_workspace.reveal(_world_editor)
+	)
+	_content_browser.world_location_requested.connect(func(definition:WorldspaceDefinition, coords:Variant):
+		_workspace.reveal(_world_editor)
+		_world_editor.edit(definition, coords)
+	)
 	_quest_editor = QuestEditor.new()
-	_quest_editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_quest_editor_w.add_child(_quest_editor)
-	EditorInterface.get_base_control().add_child(_quest_editor_w)
-	_quest_editor_w.hide()
+	_quest_editor.workspace_hosted = true
+	_quest_editor.closed.connect(_show_content_browser)
+	_workspace.add_page(_quest_editor, "Quests")
+	quest_editor_plugin.request_open.connect(func(definition:QuestDefinition):
+		_workspace.reveal(_quest_editor)
+		_quest_editor.request_open(definition)
+	)
 
-	quest_editor_plugin.request_open.connect(func(definition: QuestDefinition) -> void:
-		_quest_editor.edit(definition)
-		_quest_editor_w.title = "Quest Graph Editor — %s" % str(definition.id)
-		_quest_editor_w.popup_centered(Vector2i(1200, 800))
-		)
-
-	# Dialogue editor window
-	_dialogue_editor_w = Window.new()
-	_dialogue_editor_w.title = "Dialogue Tree Editor"
-	_dialogue_editor_w.close_requested.connect(_dialogue_editor_w.hide)
 	_dialogue_editor = DialogueEditor.new()
-	_dialogue_editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dialogue_editor_w.add_child(_dialogue_editor)
-	EditorInterface.get_base_control().add_child(_dialogue_editor_w)
-	_dialogue_editor_w.hide()
+	_dialogue_editor.workspace_hosted = true
+	_dialogue_editor.closed.connect(_show_content_browser)
+	_workspace.add_page(_dialogue_editor, "Dialogue")
+	dialogue_editor_plugin.request_open.connect(func(definition:DialogueDefinition):
+		_workspace.reveal(_dialogue_editor)
+		_dialogue_editor.request_open(definition)
+	)
 
-	dialogue_editor_plugin.request_open.connect(func(definition: DialogueDefinition) -> void:
-		_dialogue_editor.edit(definition)
-		_dialogue_editor_w.title = "Dialogue Tree Editor — %s" % str(definition.id)
-		_dialogue_editor_w.popup_centered(Vector2i(1400, 900))
-		)
-
-	# Coven matrix window
-	_coven_matrix_w = Window.new()
-	_coven_matrix_w.title = "Coven Relationship Matrix"
-	_coven_matrix_w.close_requested.connect(_coven_matrix_w.hide)
 	_coven_matrix = CovenMatrix.new()
-	_coven_matrix.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_coven_matrix_w.add_child(_coven_matrix)
-	EditorInterface.get_base_control().add_child(_coven_matrix_w)
-	_coven_matrix_w.hide()
+	_workspace.add_page(_coven_matrix, "Factions")
+	coven_matrix_plugin.request_open.connect(func():
+		_coven_matrix.refresh()
+		_workspace.reveal(_coven_matrix)
+	)
 
-	coven_matrix_plugin.request_open.connect(func() -> void:
-		(_coven_matrix as CovenMatrix).refresh()
-		_coven_matrix_w.popup_centered(Vector2i(1100, 700))
-		)
+	se = ScheduleEditorPlugin.ScheduleEditor.instantiate()
+	se.undo = get_undo_redo()
+	_workspace.add_page(se, "Schedules")
+	se_plugin.request_open.connect(func(schedule:Schedule):
+		se.open_schedule(schedule)
+		_workspace.reveal(se)
+	)
+	add_tool_menu_item("Browse Skelerealms Content", _show_content_browser)
+	resource_saved.connect(_content_browser.record_saved)
+	_record_id_inspector = RecordIdInspector.new()
+	_record_id_inspector.browser = _content_browser
+	add_inspector_plugin(_record_id_inspector)
+	_loot_table_inspector = LootTableInspector.new(get_undo_redo())
+	add_inspector_plugin(_loot_table_inspector)
+	_spell_effect_inspector = SpellEffectInspector.new()
+	add_inspector_plugin(_spell_effect_inspector)
+	_spawn_point_inspector = SpawnPointInspector.new(get_undo_redo())
+	add_inspector_plugin(_spawn_point_inspector)
 
 	# Save inspector bottom panel
 	_save_inspector = SaveInspector.new()
@@ -188,10 +209,35 @@ func _enter_tree() -> void:
 	add_control_to_container(EditorPlugin.CONTAINER_TOOLBAR, edit_button)
 
 
-func _ensure_autoload(singleton_name:String, path:String) -> void:
-	_autoload_paths[singleton_name] = path
-	if not ProjectSettings.has_setting("autoload/" + singleton_name):
-		add_autoload_singleton(singleton_name, path)
+func _show_content_browser() -> void:
+	_workspace.reveal(_content_browser)
+	_content_browser.focus_search()
+
+
+func _open_content_record(record:Resource) -> void:
+	if record is WorldspaceDefinition:
+		_world_editor_plugin.request_open.emit(record)
+	elif record is QuestDefinition:
+		quest_editor_plugin.request_open.emit(record)
+	elif record is DialogueDefinition:
+		dialogue_editor_plugin.request_open.emit(record)
+	elif record is Perk:
+		_content_browser.open_perk_tree(record)
+	else:
+		EditorInterface.inspect_object(record)
+
+
+func _register_autoloads() -> void:
+	var manifest := ConfigFile.new()
+	var status := manifest.load(AUTOLOAD_MANIFEST)
+	if status != OK:
+		push_error("Could not load Skelerealms autoloads: %s" % error_string(status))
+		return
+	for singleton_name in manifest.get_section_keys("autoload"):
+		var path := String(manifest.get_value("autoload", singleton_name)).trim_prefix("*")
+		_autoload_paths[singleton_name] = path
+		if not ProjectSettings.has_setting("autoload/" + singleton_name):
+			add_autoload_singleton(singleton_name, path)
 
 
 func _remove_own_autoload(singleton_name:String) -> void:
@@ -210,31 +256,28 @@ func _exit_tree() -> void:
 	remove_inspector_plugin(quest_editor_plugin)
 	remove_inspector_plugin(dialogue_editor_plugin)
 	remove_inspector_plugin(coven_matrix_plugin)
+	remove_inspector_plugin(_world_editor_plugin)
+	remove_inspector_plugin(_record_id_inspector)
+	remove_inspector_plugin(_loot_table_inspector)
+	remove_inspector_plugin(_spell_effect_inspector)
+	remove_inspector_plugin(_spawn_point_inspector)
 	# autoload
-	_remove_own_autoload("SkeleRealmsGlobal")
-	_remove_own_autoload("CovenSystem")
-	_remove_own_autoload("GameInfo")
-	_remove_own_autoload("SaveSystem")
-	_remove_own_autoload("CrimeMaster")
-	_remove_own_autoload("DeviceNetwork")
-	_remove_own_autoload("QuestSystem")
-	_remove_own_autoload("RadiantSystem")
-	_remove_own_autoload("DialogueSystem")
-	_remove_own_autoload("BarkSystem")
-	_remove_own_autoload("CompanionSystem")
-	_remove_own_autoload("PerkSystem")
-	_remove_own_autoload("SpawnTrackerManager")
-	_remove_own_autoload("ModLoader")
-	_remove_own_autoload("SKUIManager")
+	for singleton_name in _autoload_paths:
+		_remove_own_autoload(singleton_name)
 
 	remove_control_from_container(container, utility)
 	utility.queue_free()
 	remove_node_3d_gizmo_plugin(network_gizmo)
 	
-	se_w.queue_free()
-	_quest_editor_w.queue_free()
-	_dialogue_editor_w.queue_free()
-	_coven_matrix_w.queue_free()
+	scene_changed.disconnect(_world_editor.scene_opened)
+	scene_saved.disconnect(_world_editor.persist_terrain_changes)
+	resource_saved.disconnect(_world_editor.resource_saved)
+	resource_saved.disconnect(_content_browser.record_saved)
+	remove_tool_menu_item("Browse Skelerealms Content")
+	remove_control_from_bottom_panel(_workspace)
+	_workspace.queue_free()
+	remove_dock(_world_objects)
+	_world_objects.queue_free()
 
 	remove_control_from_bottom_panel(_save_inspector)
 	_save_inspector.queue_free()
@@ -243,46 +286,48 @@ func _exit_tree() -> void:
 	edit_button.queue_free()
 
 
-func _enable_plugin() -> void:
-	# settings
-	_set_default("skelerealms/actor_fade_distance", 100.0)
-	_set_default("skelerealms/entity_cleanup_timer", 300.0)
-	_set_default("skelerealms/granular_navigation_sim_distance", 1000.0)
-	_set_default("skelerealms/savegame_indents", true)
-	
-	_set_default("skelerealms/seconds_per_minute", 2.0)
-	_set_default("skelerealms/minutes_per_hour", 31.0)
-	_set_default("skelerealms/hours_per_day", 15.0)
-	_set_default("skelerealms/days_per_week", 8)
-	_set_default("skelerealms/weeks_in_month", 4)
-	_set_default("skelerealms/months_in_year", 8)
-	
-	_set_default("skelerealms/worlds_path", "res://worlds")
-	_set_default("skelerealms/entities_path", "res://entities")
-	_set_default("skelerealms/covens_path", "res://covens")
-	_set_default("skelerealms/doors_path", "res://doors")
-	_set_default("skelerealms/networks_path", "res://networks")
-	
-	_set_default("skelerealms/config_path", "res://sk_config.res")
-	
-	_set_default("skelerealms/mods_path", "res://mods")
-	
-	_set_default("skelerealms/capture_mouse_on_start", false)
-	
-	_set_default("skelerealms/entity_archetypes", PackedStringArray([
-		"res://addons/skelerealms/npc_entity_template.tscn",
-		"res://addons/skelerealms/item_entity_template.tscn"
-	]))
+func _ensure_project_defaults() -> void:
+	var defaults := {
+		"actor_fade_distance": 100.0,
+		"entity_cleanup_timer": 300.0,
+		"granular_navigation_sim_distance": 1000.0,
+		"savegame_indents": true,
+		"seconds_per_minute": 2.0,
+		"minutes_per_hour": 31.0,
+		"hours_per_day": 15.0,
+		"days_per_week": 8,
+		"weeks_in_month": 4,
+		"months_in_year": 8,
+		"worlds_path": "res://worlds",
+		"entities_path": "res://entities",
+		"covens_path": "res://covens",
+		"doors_path": "res://doors",
+		"networks_path": "res://networks",
+		"config_path": "res://sk_config.res",
+		"mods_path": "res://mods",
+		"mod_packs_path": "user://mods",
+		"capture_mouse_on_start": false,
+		"entity_archetypes": PackedStringArray([
+			"res://addons/skelerealms/npc_entity_template.tscn",
+			"res://addons/skelerealms/item_entity_template.tscn"
+		]),
+	}
+	var changed := false
+	for name: String in defaults:
+		var key := "skelerealms/" + name
+		if not ProjectSettings.has_setting(key):
+			ProjectSettings.set_setting(key, defaults[name])
+			changed = true
+	if changed:
+		var status := ProjectSettings.save()
+		if status != OK:
+			push_error("Could not save Skelerealms defaults: %s" % error_string(status))
 
 
 func _disable_plugin() -> void:
 	# Project configuration belongs to the game; disabling editor tooling must
 	# not erase authored settings or reset them when the plugin is re-enabled.
 	pass
-
-
-func _set_default(key:String, value:Variant) -> void:
-	if not ProjectSettings.has_setting(key): ProjectSettings.set_setting(key, value)
 
 
 func _run_plugin_migrations() -> void:
@@ -306,7 +351,7 @@ func _run_plugin_migrations() -> void:
 
 
 func _handles(object: Object) -> bool:
-	return object is NetworkInstance
+	return object is NetworkInstance or (object is Node3D and is_instance_valid(_world_objects) and _world_objects.is_placing())
 
 
 func _selection_changed() -> void:
@@ -327,6 +372,8 @@ func _selection_changed() -> void:
 
 
 func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
+	if is_instance_valid(_world_objects) and _world_objects.forward_placement_input(viewport_camera, event):
+		return AFTER_GUI_INPUT_STOP
 	# if no utility, pass
 	if not utility:
 		return AFTER_GUI_INPUT_PASS
@@ -346,6 +393,11 @@ func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
 	# If we passed all failure conditions, we block and add point
 	_on_add_point(viewport_camera, event)
 	return AFTER_GUI_INPUT_STOP
+
+
+func _clear_placement_on_screen_change(screen:String) -> void:
+	if screen != "3D" and is_instance_valid(_world_objects):
+		_world_objects.clear_placement_hover()
 
 
 func _set_toolbar_visibility(state:bool) -> void:

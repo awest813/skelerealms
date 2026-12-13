@@ -12,9 +12,19 @@ extends Node
 
 ## IDs of all successfully loaded mods.
 var loaded_mods: Array[StringName] = []
+## The applied order and record history for this session, plus current startup blockers.
+var last_load_report := _new_load_report()
 
 ## Emitted after a mod has been fully applied.
 signal mod_loaded(mod_id: StringName, mod_name: String)
+signal load_report_changed
+
+
+static func _new_load_report() -> Dictionary:
+	var order:Array[ModManifest] = []
+	var changes:Array[Dictionary] = []
+	var blocked:Dictionary[StringName, String] = {}
+	return {order = order, blocked = blocked, changes = changes, providers = {}, pack_errors = PackedStringArray()}
 
 
 func _ready() -> void:
@@ -26,30 +36,40 @@ func _load_all_mods() -> void:
 	var mods_path: String = ProjectSettings.get_setting(
 		"skelerealms/mods_path", "res://mods"
 	)
-	_scan_directory(mods_path)
+	last_load_report.pack_errors = _mount_packs()
+	_update_base_records()
+	var plan := SKModLoadPlan.resolve(SKModLoadPlan.discover(mods_path), loaded_mods, last_load_report.providers)
+	last_load_report.blocked = plan.blocked
+	for mod_id in plan.blocked:
+		push_warning("ModLoader: %s · %s" % [mod_id, plan.blocked[mod_id]])
+	for manifest:ModManifest in plan.order:
+		_apply_mod(manifest)
+	load_report_changed.emit()
 
 
-## Recursively scan [param path] for mod manifest resources.
-func _scan_directory(path: String) -> void:
-	var dir := DirAccess.open(path)
-	if not dir:
-		return
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while file_name != "":
-		var full_path := "%s/%s" % [path, file_name]
-		if '.remap' in file_name:
-			file_name = file_name.trim_suffix('.remap')
-			full_path = "%s/%s" % [path, file_name]
-		if dir.current_is_dir():
-			_scan_directory(full_path)
+func _update_base_records() -> void:
+	var base := SKModLoadPlan.base_records(SkeleRealmsGlobal.config, CovenSystem.covens.values())
+	last_load_report.providers.merge(base, false)
+
+
+func _mount_packs() -> PackedStringArray:
+	var failed := PackedStringArray()
+	var directory: String = ProjectSettings.get_setting("skelerealms/mod_packs_path", "user://mods")
+	if not DirAccess.dir_exists_absolute(directory):
+		return failed
+	var files := DirAccess.get_files_at(directory)
+	files.sort()
+	for file in files:
+		if file.get_extension().to_lower() not in ["pck", "zip"]:
+			continue
+		var path := directory.path_join(file)
+		if _mounted_packs.has(path):
+			continue
+		if ProjectSettings.load_resource_pack(ProjectSettings.globalize_path(path), false):
+			_mounted_packs[path] = true
 		else:
-			if file_name.ends_with(".tres") or file_name.ends_with(".res"):
-				var res := load(full_path)
-				if res is ModManifest:
-					load_mod(res as ModManifest)
-		file_name = dir.get_next()
-	dir.list_dir_end()
+			failed.append(file)
+	return failed
 
 
 ## Apply all content declared in [param manifest] to the running game.
@@ -57,13 +77,23 @@ func _scan_directory(path: String) -> void:
 ## This is safe to call more than once; manifests with a [member ModManifest.mod_id]
 ## that has already been loaded are silently skipped.
 func load_mod(manifest: ModManifest) -> void:
+	_update_base_records()
+	if _apply_mod(manifest):
+		load_report_changed.emit()
+
+
+func _apply_mod(manifest:ModManifest) -> bool:
 	if manifest.mod_id == &"":
 		push_warning("ModLoader: skipping manifest with empty mod_id ('%s')" % manifest.mod_name)
-		return
+		return false
 
 	if loaded_mods.has(manifest.mod_id):
 		push_warning("ModLoader: mod '%s' already loaded — skipping" % manifest.mod_id)
-		return
+		return false
+	for dependency in manifest.dependencies:
+		if not loaded_mods.has(dependency):
+			push_warning("ModLoader: '%s' requires '%s'." % [manifest.mod_id, dependency])
+			return false
 
 	# Register covens
 	for coven: Coven in manifest.covens:
@@ -82,4 +112,12 @@ func load_mod(manifest: ModManifest) -> void:
 		DialogueSystem.register_dialogue(dialogue)
 
 	loaded_mods.append(manifest.mod_id)
+	last_load_report.order.append(manifest)
+	# Use the same record keys as the export plan, with the actual applied order.
+	SKModLoadPlan.append_record_changes(manifest, last_load_report.changes, last_load_report.providers)
+	last_load_report.blocked.erase(manifest.mod_id)
 	mod_loaded.emit(manifest.mod_id, manifest.mod_name)
+	return true
+
+
+var _mounted_packs:Dictionary[String, bool] = {}

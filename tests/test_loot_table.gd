@@ -33,6 +33,60 @@ func _make_weighted_pool(picks: int = 1, allow_duplicates: bool = false) -> SKLT
 	return pool
 
 
+func _add_tier(pool:SKLTLeveledPool, minimum:int, weight:float = 1.0) -> SKLTLeveledItem:
+	var entry := SKLTLeveledItem.new()
+	entry.minimum_level = minimum
+	entry.weight = weight
+	entry.data = _make_packed_scene()
+	pool.add_child(entry)
+	return entry
+
+
+func test_leveled_list_picks_only_unlocked_entries() -> void:
+	var pool := SKLTLeveledPool.new()
+	add_child_autofree(pool)
+	pool.picks = 3
+	var base := _add_tier(pool, 2)
+	var advanced := _add_tier(pool, 5)
+	_add_tier(pool, 7, 0.0)
+	assert_true(pool.resolve_at_level(1).items.is_empty())
+	assert_eq(pool.resolve_at_level(4).items, [base.data])
+	var all_items := pool.resolve_at_level(7).items
+	assert_eq(all_items.size(), 2)
+	assert_has(all_items, base.data)
+	assert_has(all_items, advanced.data)
+	pool.highest_tier_only = true
+	assert_eq(pool.resolve_at_level(7).items, [advanced.data])
+	pool.authored_level = 2
+	assert_eq(pool.resolve().items, [base.data])
+
+
+func test_player_level_source_reads_the_live_skills_component() -> void:
+	var previous := SKEntityManager.instance
+	var manager := SKEntityManager.new()
+	var player := SKEntity.new()
+	player.add_child(PlayerComponent.new())
+	manager.add_child(player)
+	manager.entities[&"levelling_test_player"] = player
+	var table := SKLootTable.new()
+	var pool := SKLTLeveledPool.new()
+	table.add_child(pool)
+	pool.highest_tier_only = true
+	pool.level_source = SKLTLeveledPool.LevelSource.PLAYER
+	var base := _add_tier(pool, 1)
+	var advanced := _add_tier(pool, 5)
+	add_child_autofree(table)
+	assert_eq(table.resolve().items, [base.data], "Uses the authored fallback while player skills are unavailable.")
+	var skills := SkillsComponent.new()
+	player.add_child(skills)
+	skills.level = 5
+	assert_eq(table.resolve().items, [advanced.data], "Normal loot-table resolution reads the player's current level.")
+	skills.level = 4
+	assert_eq(table.resolve().items, [base.data])
+	manager.free()
+	SKEntityManager.instance = previous
+
+
 # ── SKLTItemChance ────────────────────────────────────────────────────────────
 
 

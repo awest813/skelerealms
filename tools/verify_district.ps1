@@ -1,6 +1,7 @@
 param(
-    [string]$GodotPath = '.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe',
-    [switch]$Rendered
+    [string]$GodotPath = '.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe',
+    [switch]$Rendered,
+    [switch]$Scale
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -42,9 +43,15 @@ function Invoke-DistrictStep([string]$Step, [string[]]$EngineArgs, [string]$Mark
 Invoke-DistrictStep 'import' @('--headless', '--path', $hostDir, '--editor', '--import')
 $runArgs = @('--path', $hostDir, '-s', 'res://district_probe.gd', '--')
 foreach ($step in @('record', 'restore')) {
-    Invoke-DistrictStep $step (@('--headless', '--max-fps', '60') + $runArgs + $step) "DISTRICT ${step}: PASS"
+    $arguments = @('--headless', '--max-fps', '60') + $runArgs + $step
+    if ($step -eq 'restore') { $arguments += '--require-exploration' }
+    Invoke-DistrictStep $step $arguments "DISTRICT ${step}: PASS"
 }
 $steps = @('record', 'restore')
+if ($Scale) {
+    Invoke-DistrictStep 'scale' (@('--headless', '--max-fps', '60') + $runArgs + 'scale') 'DISTRICT scale: PASS'
+    $steps += 'scale'
+}
 if ($Rendered) {
     Invoke-DistrictStep 'rendered' (@('--resolution', '1280x720', '--disable-vsync') + $runArgs + 'rendered') 'DISTRICT rendered: PASS'
     $steps += 'rendered'

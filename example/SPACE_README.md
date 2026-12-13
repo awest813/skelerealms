@@ -1,12 +1,12 @@
 # Starlane Frontier — space travel, combat and ship fitting
 
 A single-player arcade spaceflight example integrated with Skelerealms entities,
-damage, streamed cells and schema-3 saves. Windows / Godot 4.6.3.
+damage, streamed cells and schema-3 saves. Windows / Godot 4.7.2.
 
 ```powershell
 ./tools/prepare_example.ps1
-./.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe --headless --path .local/example --editor --import
-./.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe --path .local/example res://space.tscn
+./.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe --headless --path .local/example --editor --import
+./.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe --path .local/example res://space.tscn
 ```
 
 Start docked at Astra Anchorage with 450 credits. Buy modules or paint in the

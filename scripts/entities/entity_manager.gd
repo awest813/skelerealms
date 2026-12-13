@@ -139,6 +139,9 @@ func _cleanup_stale_entities() -> void:
 		# RefIDs live in an InventoryComponent.
 		if e.supress_spawning:
 			continue
+		var companion := e.get_node_or_null("CompanionComponent") as CompanionComponent
+		if companion and companion.recruited:
+			continue
 		if e.stale_timer >= ProjectSettings.get_setting("skelerealms/entity_cleanup_timer"):
 			_unload_entity(e.name)
 

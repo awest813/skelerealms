@@ -6,7 +6,7 @@ after setup.
 
 ## Requirements
 
-- **Godot 4.6.3 on Windows** for the production validation profile.
+- **Godot 4.7.2 on Windows** for the production validation profile.
 - **GUT 9.6.1** if you want to run the framework test suite.
 - The included host-preparation script is PowerShell. On other platforms, mirror
   its copy steps or use the template repository.
@@ -60,10 +60,17 @@ project settings and test host ready.
 
 1. **Add the addon.** Copy or submodule this repository into
    `addons/skelerealms` so that `addons/skelerealms/plugin.cfg` exists.
-2. **Enable the plugin.** Open *Project > Project Settings > Plugins* and enable
-   **Skelerealms**. Enabling the plugin registers the framework autoloads
-   (including `SkeleRealmsGlobal`, `SaveSystem`, `QuestSystem`, `DialogueSystem`
-   and `SKUIManager`); disabling it removes them.
+2. **Run setup with Godot closed.** In PowerShell 7, from the directory
+   containing your game's `project.godot`, run:
+
+   ```powershell
+   & ./addons/skelerealms/tools/install_addon.ps1 -ProjectPath .
+   ```
+
+   Setup registers the framework autoloads and enables **Skelerealms** in
+   `project.godot` before the first import. It preserves your existing plugins
+   and singleton settings. Run it again with Godot closed to re-enable
+   Skelerealms after disabling it.
 3. **Check project settings.** The defaults under `skelerealms/*` point at
    `res://worlds`, `res://entities`, `res://covens`, `res://networks` and
    `res://mods`. Create those folders or repoint the settings. The full key list is

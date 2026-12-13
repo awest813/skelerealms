@@ -9,3 +9,5 @@ extends Resource
 @export var start_node_id: StringName
 ## All nodes in this dialogue tree.
 @export var nodes: Array[DialogueNode] = []
+## Distinguishes an authored layout at the origin from legacy unpositioned nodes.
+@export_storage var editor_layout_authored: bool = false

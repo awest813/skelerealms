@@ -121,6 +121,17 @@ func test_worldspace_validate() -> void:
 	badradii.active_radius = 3
 	assert_eq(str(badradii.validate()[0]["type"]), "bad_radii", "Bad radii must be flagged.")
 
+	var malformed := _worldspace()
+	malformed.cell_size = NAN
+	malformed.cells = [null, _cell(&"", 1, 5, false, "res://missing_authored_cell.tscn")]
+	var issues := malformed.validate_content()
+	var issue_types := issues.map(func(issue:Dictionary): return issue.type)
+	assert_has(issue_types, "bad_cell_size")
+	assert_has(issue_types, "null_cell")
+	assert_has(issue_types, "empty_cell_id")
+	assert_has(issue_types, "scene_not_found")
+	assert_null(malformed.get_cell(Vector2i.ZERO))
+
 
 # ── Chunk source ─────────────────────────────────────────────────────────
 
@@ -197,6 +208,77 @@ func test_streamer_mounts_and_evicts_grid() -> void:
 	await get_tree().process_frame
 	assert_eq(streamer.loaded_cells().size(), 0, "Far origins must evict everything.")
 	streamer.stop()
+
+
+func test_shared_cell_spawn_points_keep_independent_state_across_remount_and_reload() -> void:
+	DirAccess.make_dir_recursive_absolute(CELL_DIR)
+	var previous_tracker := NPCSpawnPoint.spawn_tracker.duplicate()
+	NPCSpawnPoint.spawn_tracker.clear()
+	var actor := SKEntity.new()
+	actor.name = &"PatrolActor"
+	actor.unique = false
+	var template := PackedScene.new()
+	assert_eq(template.pack(actor), OK)
+	actor.free()
+	var cell_root := Node3D.new()
+	cell_root.name = &"SharedCell"
+	var point := NPCSpawnPoint.new()
+	point.name = &"Patrol"
+	point.persistence_id = &"patrol_post"
+	var option := NPCTemplateOption.new()
+	option.template = template
+	point.templates = [option]
+	cell_root.add_child(point)
+	point.owner = cell_root
+	var packed := PackedScene.new()
+	assert_eq(packed.pack(cell_root), OK)
+	assert_eq(ResourceSaver.save(packed, CELL_PATH), OK)
+	cell_root.free()
+	var layout := WorldspaceDefinition.new()
+	layout.id = &"spawn_reach"
+	layout.active_radius = 0
+	layout.preload_radius = 0
+	var west := _cell(&"west", -2, 0, false, CELL_PATH)
+	var east := _cell(&"east", 2, 0, false, CELL_PATH)
+	layout.cells = [west, east]
+	var streamer := CellStreamer.new()
+	add_child_autofree(streamer)
+	assert_true(streamer.start(layout))
+	await streamer.update_origin(layout.cell_center(west.grid_position))
+	var live := streamer.get_mounted_cell(&"west").get_node("Patrol") as NPCSpawnPoint
+	var west_key:Variant = live.get_persistence_key()
+	var old_path := live.get_path()
+	assert_eq(_manager.entities.size(), 1)
+	await streamer.update_origin(layout.cell_center(east.grid_position))
+	live = streamer.get_mounted_cell(&"east").get_node("Patrol") as NPCSpawnPoint
+	var east_key:Variant = live.get_persistence_key()
+	assert_ne(west_key, east_key, "The same source point gets a different key in each placed cell.")
+	assert_eq(_manager.entities.size(), 2, "Both placements get their own one-shot spawn.")
+	var tracker := SKSpawnTrackerManager.new()
+	var saved:Dictionary = JSON.parse_string(JSON.stringify(tracker.save()))
+	await streamer.stop_and_wait()
+	await get_tree().process_frame
+	tracker.reset_data()
+	tracker.load_data(saved)
+	var sibling := Node3D.new()
+	sibling.name = &"SharedCell"
+	streamer.add_child(sibling)
+	west.grid_position = Vector2i(-5, 3)
+	assert_true(streamer.start(layout))
+	await streamer.update_origin(layout.cell_center(east.grid_position))
+	await streamer.update_origin(layout.cell_center(west.grid_position))
+	live = streamer.get_mounted_cell(&"west").get_node("Patrol") as NPCSpawnPoint
+	assert_ne(live.get_path(), old_path, "The dummy sibling forces the remounted node to have a different runtime path.")
+	assert_eq(live.get_persistence_key(), west_key, "Moving a cell with the same ID preserves the spawn key.")
+	live.name = &"RenamedPatrol"
+	assert_eq(live.get_persistence_key(), west_key, "An authored point ID survives a rename.")
+	assert_eq(_manager.entities.size(), 2, "Saved one-shot state prevents both instances from firing again.")
+	live.reset_spawner()
+	assert_false(NPCSpawnPoint.spawn_tracker.has(west_key))
+	assert_true(NPCSpawnPoint.spawn_tracker.has(east_key))
+	await streamer.stop_and_wait()
+	tracker.free()
+	NPCSpawnPoint.spawn_tracker = previous_tracker
 
 
 func test_streamer_applies_fade_policy() -> void:

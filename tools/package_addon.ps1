@@ -40,7 +40,7 @@ if ($RequirePostApocSoak) {
         throw 'Production post-apocalyptic packaging requires a passing 30-minute soak for the current runtime.'
     }
     $engine = $soak.measurement.engine
-    if ($engine.major -ne 4 -or $engine.minor -ne 6 -or $engine.patch -ne 3) { throw 'The production profile requires Godot 4.6.3.' }
+    if ($engine.major -ne 4 -or $engine.minor -ne 7 -or $engine.patch -ne 2) { throw 'The production profile requires Godot 4.7.2.' }
     $editor = Get-Content -LiteralPath (Join-Path $repo $EditorReport) -Raw | ConvertFrom-Json
     $distribution = Get-Content -LiteralPath (Join-Path $repo $DistributionReport) -Raw | ConvertFrom-Json
     if (-not $editor.passed -or $editor.sourceFingerprint -ne $source.digest -or -not $distribution.passed -or $distribution.sourceFingerprint -ne $source.digest) {
@@ -56,7 +56,7 @@ if ($RequireModernSoak) {
         throw 'Production modern packaging requires a passing 30-minute modern soak for the current runtime.'
     }
     $engine = $modern.measurement.engine
-    if ($engine.major -ne 4 -or $engine.minor -ne 6 -or $engine.patch -ne 3) { throw 'The modern profile requires Godot 4.6.3.' }
+    if ($engine.major -ne 4 -or $engine.minor -ne 7 -or $engine.patch -ne 2) { throw 'The modern profile requires Godot 4.7.2.' }
 }
 $releaseRoot = Join-Path $repo '.local/releases'
 if ($RequireZombieSoak) {
@@ -67,7 +67,7 @@ if ($RequireZombieSoak) {
         throw 'Production zombie packaging requires a passing 30-minute zombie soak for the current runtime.'
     }
     $engine = $zombie.measurement.engine
-    if ($engine.major -ne 4 -or $engine.minor -ne 6 -or $engine.patch -ne 3) { throw 'The zombie profile requires Godot 4.6.3.' }
+    if ($engine.major -ne 4 -or $engine.minor -ne 7 -or $engine.patch -ne 2) { throw 'The zombie profile requires Godot 4.7.2.' }
 }
 if ($RequireScifiSoak) {
     $scifi = Get-Content -LiteralPath (Join-Path $repo $ScifiSoakReport) -Raw | ConvertFrom-Json
@@ -77,7 +77,7 @@ if ($RequireScifiSoak) {
         throw 'Production sci-fi packaging requires a passing 30-minute sci-fi soak for the current runtime.'
     }
     $engine = $scifi.measurement.engine
-    if ($engine.major -ne 4 -or $engine.minor -ne 6 -or $engine.patch -ne 3) { throw 'The sci-fi profile requires Godot 4.6.3.' }
+    if ($engine.major -ne 4 -or $engine.minor -ne 7 -or $engine.patch -ne 2) { throw 'The sci-fi profile requires Godot 4.7.2.' }
 }
 if ($RequireSpaceSoak) {
     $space = Get-Content -LiteralPath (Join-Path $repo $SpaceSoakReport) -Raw | ConvertFrom-Json
@@ -87,7 +87,7 @@ if ($RequireSpaceSoak) {
         throw 'Production space packaging requires a passing 30-minute space soak for the current runtime.'
     }
     $engine = $space.measurement.engine
-    if ($engine.major -ne 4 -or $engine.minor -ne 6 -or $engine.patch -ne 3) { throw 'The space profile requires Godot 4.6.3.' }
+    if ($engine.major -ne 4 -or $engine.minor -ne 7 -or $engine.patch -ne 2) { throw 'The space profile requires Godot 4.7.2.' }
 }
 $stage = Join-Path $releaseRoot ('stage-' + [Guid]::NewGuid().ToString('N'))
 $addon = Join-Path $stage 'addons/skelerealms'

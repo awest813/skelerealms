@@ -1,4 +1,8 @@
-param([string]$GutPath = '', [string]$OutputPath = '.local/example')
+param(
+    [string]$GutPath = '',
+    [string]$OutputPath = '.local/example',
+    [switch]$EditorFixture
+)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $hostPath = [IO.Path]::GetFullPath((Join-Path $repo $OutputPath))
@@ -10,8 +14,15 @@ $pluginPath = Join-Path $hostPath 'addons/skelerealms'
 # Build a disposable host from an explicit allowlist. Never follow the example's
 # repository symlink: on Windows it may instead be a plain text placeholder.
 New-Item -ItemType Directory -Force $hostPath, $pluginPath | Out-Null
-Get-ChildItem -LiteralPath (Join-Path $repo 'example') | Where-Object Name -ne 'addons' | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination $hostPath -Recurse -Force
+if ($EditorFixture) {
+    foreach ($file in @('project.godot', 'sk_config.tres')) {
+        Copy-Item -LiteralPath (Join-Path $repo "example/$file") -Destination $hostPath -Force
+    }
+    [IO.File]::WriteAllText((Join-Path $hostPath 'main.tscn'), "[gd_scene format=3]`n`n[node name=`"EditorFixture`" type=`"Node3D`"]`n")
+} else {
+    Get-ChildItem -LiteralPath (Join-Path $repo 'example') | Where-Object Name -ne 'addons' | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $hostPath -Recurse -Force
+    }
 }
 foreach ($folder in @('scripts', 'tools')) {
     Copy-Item -LiteralPath (Join-Path $repo $folder) -Destination $pluginPath -Recurse -Force
@@ -19,7 +30,7 @@ foreach ($folder in @('scripts', 'tools')) {
 Get-ChildItem -LiteralPath $repo -File | Where-Object { $_.Extension -in '.gd', '.tscn', '.cfg', '.svg', '.png', '.obj', '.mtl' } | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $pluginPath -Force
 }
-foreach ($folder in @('doors', 'networks', 'mods')) {
+foreach ($folder in @('doors', 'networks', 'mods', 'worlds', 'entities', 'covens')) {
     New-Item -ItemType Directory -Force (Join-Path $hostPath $folder) | Out-Null
 }
 if ($GutPath) {

@@ -972,6 +972,63 @@ func test_bridge_resolves_hitscan_from_muzzle() -> void:
 	assert_eq(captured.size(), 1)
 
 
+func test_bridge_resolves_all_projectiles_from_released_shot() -> void:
+	var wc := _make_weapon("scatter_weapon")
+	var definition := _def()
+	definition.spread = 0.0
+	definition.ads_spread = 0.0
+	definition.recoil = 0.0
+	definition.condition_min_damage_multiplier = 0.0
+	definition.condition_wear_per_shot = 20.0
+	definition.projectile_offsets = PackedVector2Array([Vector2.ZERO, Vector2(-0.1, 0), Vector2(0.1, 0)])
+	assert_true(wc.equip_weapon(definition))
+	var controller := _make_controller(wc)
+	var muzzle := Node3D.new()
+	add_child_autofree(muzzle)
+	muzzle.rotation.z = PI * 0.5
+	var bridge := WeaponPuppetBridge.new()
+	add_child_autofree(bridge)
+	bridge.setup(controller, muzzle)
+
+	var damage:Array[float] = []
+	for side in [-1, 1]:
+		var target := _make_entity("scatter_target_%d" % side)
+		var damageable := DamageableComponent.new()
+		target.add_child(damageable)
+		damageable.damaged.connect(func(packet:DamageInfo): damage.append(packet.damage_effects[&"ballistic"]))
+		var hurtbox := SKHurtbox.new()
+		hurtbox.owner_entity_ref = target.name
+		hurtbox.position = Vector3(0, side, -10)
+		var shape := CollisionShape3D.new()
+		var bounds := BoxShape3D.new()
+		bounds.size = Vector3(0.45, 0.45, 0.45)
+		shape.shape = bounds
+		hurtbox.add_child(shape)
+		add_child_autofree(hurtbox)
+
+	await get_tree().physics_frame
+	watch_signals(controller)
+	wc.fired.connect(func(_action): definition.projectile_offsets = PackedVector2Array())
+	controller.pull_trigger()
+	assert_eq(wc.get_ready_ammo(), 3)
+	assert_eq(wc.condition, 80.0)
+	assert_signal_emit_count(controller, "shot_fired", 1)
+	assert_eq(bridge.resolve_shot(get_viewport().world_3d.direct_space_state), HitPipeline.HitResult.LANDED)
+	assert_eq(damage.size(), 2, "Both off-center targets take damage despite the center ray missing.")
+	for amount in damage:
+		assert_almost_eq(amount, 8.0, 0.0001, "Every ray receives condition-scaled damage.")
+
+
+func test_definition_rejects_invalid_projectile_offsets() -> void:
+	var definition := _def()
+	definition.projectile_offsets = PackedVector2Array([Vector2(0, INF)])
+	assert_has(definition.validate(), "invalid_projectile_offsets")
+	var offsets := PackedVector2Array()
+	offsets.resize(HitPipeline.MAX_HITSCAN_PROJECTILES + 1)
+	definition.projectile_offsets = offsets
+	assert_has(definition.validate(), "invalid_projectile_offsets")
+
+
 # ── NPC line of sight / cover / suppression ──────────────────────────────
 
 
@@ -1152,3 +1209,31 @@ func test_combat_loop_save_restore() -> void:
 	assert_eq(fresh_wc.magazine_ammo, saved_weapon["magazine_ammo"])
 	assert_eq(fresh_wc.get_reserve_ammo(), 9)
 	assert_eq(fresh_wc.condition, 42.0)
+
+
+func test_volley_traces_contacts_before_damage_changes_collision() -> void:
+	var front := _make_entity("volley_front")
+	var rear := _make_entity("volley_rear")
+	var received:Array[StringName] = []
+	for target in [front, rear]:
+		var hurtbox := SKHurtbox.new()
+		hurtbox.owner_entity_ref = target.name
+		hurtbox.position.z = -4.0 if target == front else -8.0
+		hurtbox.collision_layer = 4
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		hurtbox.add_child(shape)
+		add_child_autofree(hurtbox)
+		var damage := DamageableComponent.new()
+		target.add_child(damage)
+		damage.damaged.connect(func(_packet:DamageInfo):
+			received.append(hurtbox.owner_entity_ref)
+			hurtbox.collision_layer = 0
+		)
+
+	await get_tree().physics_frame
+	var pattern := PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
+	var result := HitPipeline.resolve_hitscan_pattern(get_viewport().world_3d.direct_space_state,
+		Vector3.ZERO, Vector3.FORWARD, _action(), "test_shooter", &"", [], 1.0, pattern)
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(received, [&"volley_front", &"volley_front"], "The volley cannot pass through a collider cleared by its first hit.")

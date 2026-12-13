@@ -16,6 +16,14 @@ signal perk_granted(ref_id: StringName, perk_id: StringName)
 var _perks: Dictionary = {}
 
 
+func _ready() -> void:
+	var config := SkeleRealmsGlobal.config
+	if config:
+		for perk in config.perks:
+			if perk and not perk.id.is_empty():
+				register_perk(perk)
+
+
 ## Register a [Perk] definition. Re-registering replaces it.
 func register_perk(perk: Perk) -> void:
 	_perks[perk.id] = perk
@@ -156,14 +164,4 @@ func has_flag(entity: SKEntity, flag: StringName) -> bool:
 ## Validate a perk without registering it. Returns issue dicts with keys
 ## "type" and "detail". Empty means sound.
 func validate_perk(def: Perk) -> Array:
-	var issues: Array = []
-	if def.id.is_empty():
-		issues.append({"type": "missing_id", "detail": "Perk has no id."})
-	for effect: PerkEffect in def.effects:
-		if effect.type != "vital_max" and effect.type != "skill_xp_rate" and effect.type != "flag":
-			issues.append({"type": "bad_effect", "detail": "Perk '%s' has unknown effect type '%s'." % [def.id, effect.type]})
-		elif effect.type == "vital_max" and effect.vital != "health" and effect.vital != "moxie" and effect.vital != "will":
-			issues.append({"type": "bad_vital", "detail": "Perk '%s' targets unknown vital '%s'." % [def.id, effect.vital]})
-		elif effect.type == "skill_xp_rate" and effect.multiplier <= 0.0:
-			issues.append({"type": "bad_multiplier", "detail": "Perk '%s' multiplier must be above zero." % def.id})
-	return issues
+	return Perk.definition_issues(def)

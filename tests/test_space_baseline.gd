@@ -93,6 +93,75 @@ func test_transition_preserves_existing_pause() -> void:
 	await _wait_for_loader(loader)
 	assert_true(get_tree().paused)
 
+func _make_door_player() -> SKEntity:
+	var entity := _EntityFixture.new()
+	entity.name = &"door_player"
+	entity.world = "old_world"
+	entity.position = Vector3(1, 2, 3)
+	var spawner := PuppetSpawnerComponent.new()
+	var puppet := FPSPlayerPuppet.new()
+	puppet.process_mode = Node.PROCESS_MODE_DISABLED
+	puppet.position = entity.position
+	puppet.rotation.y = -0.3
+	var camera := Camera3D.new()
+	camera.name = &"Camera3D"
+	camera.position.y = 1.6
+	puppet.add_child(camera)
+	spawner.add_child(puppet)
+	entity.add_child(spawner)
+	entity.add_child(TeleportComponent.new())
+	entity.add_child(PlayerComponent.new())
+	return _manager._add_entity_raw(entity)
+
+
+func test_door_applies_authored_arrival_after_world_load() -> void:
+	var loader := _make_loader()
+	loader.name = &"WorldLoader"
+	var entity := _make_door_player()
+	var spawner := entity.get_node("PuppetSpawnerComponent") as PuppetSpawnerComponent
+	var body := spawner.puppet as FPSPlayerPuppet
+	var view := body.get_node("Camera3D") as Camera3D
+	var before_view := view.global_basis
+	var door := Door.new()
+	door.destination_instance = DoorInstance.new()
+	door.destination_instance.world = &"a"
+	door.destination_instance.position = Vector3(10, 4, -21)
+	door.destination_instance.rotation = Vector3(0.28, 1.05, 0.12)
+	add_child_autofree(door)
+	var teleport := entity.get_node("TeleportComponent") as TeleportComponent
+	watch_signals(teleport)
+	door.interact(entity.name)
+	assert_eq(entity.world, "old_world", "Travel leaves the source world intact while loading.")
+	assert_true(view.global_basis.is_equal_approx(before_view), "Facing stays unchanged until commit.")
+	assert_signal_emitted_with_parameters(teleport, "teleporting", ["a", door.destination_instance.position])
+	await _wait_for_loader(loader)
+	assert_eq(entity.world, "a")
+	assert_eq(body.position, door.destination_instance.position)
+	assert_eq(entity.position, door.destination_instance.position)
+	assert_true(view.global_basis.is_equal_approx(Basis.from_euler(door.destination_instance.rotation)), "The camera matches the authored arrival facing.")
+	assert_true(body.basis.y.is_equal_approx(Vector3.UP), "The player collision body stays upright.")
+
+
+func test_failed_door_travel_and_position_only_travel_keep_facing() -> void:
+	var loader := _make_loader()
+	loader.name = &"WorldLoader"
+	var entity := _make_door_player()
+	var teleport := entity.get_node("TeleportComponent") as TeleportComponent
+	var body := (entity.get_node("PuppetSpawnerComponent") as PuppetSpawnerComponent).puppet as FPSPlayerPuppet
+	var view := body.get_node("Camera3D") as Camera3D
+	var old_view := view.global_basis
+	var old_position := body.position
+	teleport.teleport_to_pose("missing", Vector3(100, 4, 100), Quaternion.from_euler(Vector3(0.5, 1.6, 0)))
+	assert_eq(body.position, old_position, "A rejected world lookup leaves position unchanged.")
+	assert_true(view.global_basis.is_equal_approx(old_view), "A rejected world lookup leaves facing unchanged.")
+	var arrival := Vector3(3, 14, 15)
+	teleport.teleport("b", arrival)
+	await _wait_for_loader(loader)
+	assert_eq(entity.world, "b")
+	assert_eq(body.position, arrival)
+	assert_true(view.global_basis.is_equal_approx(old_view), "A later position-only request preserves facing after the failed request.")
+
+
 func _target() -> SKHurtbox:
 	var entity := _EntityFixture.new()
 	entity.name = "target"

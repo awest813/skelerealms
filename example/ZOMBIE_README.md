@@ -8,12 +8,12 @@ Repeated calls do not replenish the wave. Death requires restoring or restarting
 
 ## Launch
 
-From the repository root, using the pinned Godot 4.6.3 installation:
+From the repository root, using the pinned Godot 4.7.2 installation:
 
 ```powershell
 ./tools/prepare_example.ps1 -OutputPath '.local/zombie'
 $env:APPDATA = Join-Path (Get-Location) '.local/zombie_userdata'
-$engine = './.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe'
+$engine = './.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe'
 & $engine --headless --path .local/zombie --editor --import
 & $engine --path .local/zombie res://zombie.tscn
 ```
@@ -101,7 +101,7 @@ noisemakers, treatment, streaming, saves, cancellation, evacuation and rewind.
 Actual harmful bites, infection, invincibility and world cover are separately
 covered by integration tests. These harness controls are not gameplay rules.
 
-This is a single-player Windows/Godot 4.6.3 graybox integration example. Navigation
+This is a single-player Windows/Godot 4.7.2 graybox integration example. Navigation
 is generated from the supplied flat sector geometry, with capsule clearance.
 It does not provide crowd avoidance, arbitrary terrain navigation or siege AI.
 Inactive-sector hordes are suspended. Hearing is radius-based without acoustic

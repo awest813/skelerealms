@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'source_fingerprint.ps1')
 $fingerprint=(Get-FrameworkFingerprint $repo).digest
-$godot=(Resolve-Path (Join-Path $repo '.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe')).Path
+$godot=(Resolve-Path (Join-Path $repo '.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe')).Path
 $relative='.local/benchmark_zombie/run-'+[Guid]::NewGuid().ToString('N')
 $hostDir=Join-Path $repo $relative
 & (Join-Path $PSScriptRoot 'prepare_example.ps1') -OutputPath $relative

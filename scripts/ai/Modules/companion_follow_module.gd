@@ -45,18 +45,29 @@ func _on_updated(_delta: float) -> void:
 	var entity: SKEntity = _npc.parent_entity
 	if entity == null or not is_instance_valid(entity):
 		return
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
+		return
 	# Cross-world travel (fast travel, doors): teleport along.
 	if entity.world != GameInfo.world:
-		_place_near(entity, GameInfo.world, anchor.global_position)
+		_place_near(entity, GameInfo.world, anchor)
 		return
 	var feet := _feet_position(entity)
 	if feet.distance_to(anchor.global_position) > comp.catchup_distance:
-		_place_near(entity, entity.world, anchor.global_position)
+		_place_near(entity, entity.world, anchor)
 		return
-	if feet.distance_to(anchor.global_position) > comp.follow_distance:
-		var puppet := _puppet(entity)
-		if puppet and puppet.has_method("set_movement_target"):
-			puppet.call("set_movement_target", anchor.global_position)
+	var puppet := _puppet(entity) as Node3D
+	if puppet and puppet.has_method("set_movement_target"):
+		var target := anchor.global_position
+		var offset := feet - target
+		offset.y = 0
+		if offset.length() > comp.follow_distance:
+			target += offset.normalized() * comp.follow_distance
+		else:
+			target = feet
+		if puppet is NPCPuppet and puppet.movement_target_position.distance_squared_to(target) < 0.25:
+			return
+		puppet.call("set_movement_target", target)
 
 
 ## Puppet position when spawned, else the abstract entity position.
@@ -77,8 +88,15 @@ func _puppet(entity: SKEntity) -> Node:
 
 
 ## Move entity and (when spawned) puppet beside the anchor point.
-func _place_near(entity: SKEntity, world_id: String, anchor_pos: Vector3) -> void:
-	var dest := anchor_pos + CATCHUP_OFFSET
+func _place_near(entity: SKEntity, world_id: String, anchor:Node3D) -> void:
+	var dest := anchor.global_position + CATCHUP_OFFSET
+	var world := anchor.get_world_3d()
+	if world:
+		var navigation := world.navigation_map
+		if NavigationServer3D.map_get_iteration_id(navigation) > 0 and NavigationServer3D.map_get_closest_point_owner(navigation, dest).is_valid():
+			var walkable := NavigationServer3D.map_get_closest_point(navigation, dest)
+			if walkable.distance_squared_to(dest) <= 16.0:
+				dest = walkable
 	var teleporter: TeleportComponent = null
 	if entity.has_component("TeleportComponent"):
 		teleporter = entity.get_component("TeleportComponent") as TeleportComponent

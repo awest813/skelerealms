@@ -17,7 +17,7 @@
 
 The engine itself offers `Thread`, `WorkerThreadPool`, and `Mutex` for the
 cases that need parallelism. The internal `SKSceneLoadTask` service uses
-`WorkerThreadPool` only for `ResourceLoader.load()`. Its main-thread factory
+Godot's threaded `ResourceLoader` without additional sub-threads. Its main-thread factory
 coalesces path/UID aliases, keeps a strong registry until each job is joined, and
 publishes the resource only after task completion. It never instantiates scenes
 or reads NPC/entity state on workers. `SkeleRealmsGlobal` polls completed jobs and

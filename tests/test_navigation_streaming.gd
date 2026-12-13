@@ -142,3 +142,40 @@ func test_invalid_start_keeps_current_stream_and_stop_resets_tracking() -> void:
 	assert_false(streamer._has_origin)
 	assert_false(streamer._automatic_pending)
 	assert_eq(streamer.get_diagnostics().worldspace, "")
+
+
+func test_cover_requires_occlusion_a_clear_peek_and_active_navigation() -> void:
+	await streamer.update_origin(origin.position)
+	await _sync_navigation()
+	var wall := StaticBody3D.new()
+	wall.position = Vector3(30, 0.7, 16)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1, 1.4, 2)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	wall.add_child(collision)
+	viewport.add_child(wall)
+	var exposed := SKCoverPoint.new()
+	exposed.position = Vector3(13, 0, 24)
+	viewport.add_child(exposed)
+	var cover := SKCoverPoint.new()
+	cover.position = Vector3(25, 0, 16)
+	cover.peek_offset = Vector3(0, 0, 5)
+	viewport.add_child(cover)
+	var candidates:Array[SKCoverPoint] = [exposed, cover]
+	var world := cover.get_world_3d()
+	var start := Vector3(8, 0, 16)
+	var threat := Vector3(56, 1.1, 16)
+	await get_tree().physics_frame
+	assert_eq(SKCoverSelector.find_cover(world, start, threat, candidates, 50), cover)
+	cover.aim_height = 0.9
+	shape.size.z = 24
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	assert_null(SKCoverSelector.find_cover(world, start, threat, [cover], 50),
+		"Reject cover whose firing position is blocked.")
+	shape.size.z = 2
+	await streamer.update_origin(Vector3(512, 0, 512))
+	await _sync_navigation()
+	assert_null(SKCoverSelector.find_cover(world, start, threat, candidates, 50),
+		"Unload invalidates the tactical route.")

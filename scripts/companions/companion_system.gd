@@ -83,6 +83,9 @@ func recruit(ref_id: StringName) -> bool:
 	if get_party().size() >= max_party_size:
 		return false
 	var entity: SKEntity = comp.parent_entity
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent if entity else null
+	if vitals and vitals.is_dead:
+		return false
 	if comp.home_world.is_empty() and entity:
 		comp.home_world = entity.world
 		comp.home_position = entity.position
@@ -121,7 +124,33 @@ func set_following(ref_id: StringName, following: bool) -> bool:
 	if comp.following == following:
 		return true
 	comp.following = following
+	if not following:
+		var spawner := comp.parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
+		if spawner and spawner.puppet is Node3D and spawner.puppet.has_method("set_movement_target"):
+			spawner.puppet.call("set_movement_target", spawner.puppet.global_position)
 	follow_state_changed.emit(ref_id, following)
+	return true
+
+
+## Transfer gear through the same ownership transaction used by other inventories.
+func transfer_gear(ref_id:StringName, player_inventory:InventoryComponent, item_id:StringName, give:bool) -> bool:
+	var comp := get_companion(ref_id)
+	if not comp or not comp.recruited or not is_instance_valid(player_inventory):
+		return false
+	var cargo := comp.parent_entity.get_node_or_null("InventoryComponent") as InventoryComponent
+	if not cargo:
+		return false
+	if give:
+		return comp.can_carry() and player_inventory.transfer_item_to(cargo, String(item_id))
+	return cargo.transfer_item_to(player_inventory, String(item_id))
+
+
+func set_home(ref_id:StringName, world:StringName, position:Vector3) -> bool:
+	var comp := get_companion(ref_id)
+	if not comp or world.is_empty() or not position.is_finite():
+		return false
+	comp.home_world = String(world)
+	comp.home_position = position
 	return true
 
 

@@ -4,7 +4,7 @@
 
 **A genre-agnostic open-world RPG framework for Godot.**
 
-Production validation targets **Windows, Godot 4.6.3 and GUT 9.6.1**. See the
+Production validation targets **Windows, Godot 4.7.2 and GUT 9.6.1**. See the
 [production readiness contract](docs/architecture/production_readiness.md) for
 the supported scope, verification gates and release artifacts.
 
@@ -120,7 +120,7 @@ streaming is generic and game-agnostic rather than a terrain system.
 
 ### Try the bundled example
 
-Requires Godot 4.6.3 and GUT 9.6.1 for the production baseline. From the repository root:
+Requires Godot 4.7.2 and GUT 9.6.1 for the production baseline. From the repository root:
 
 ```powershell
 ./tools/prepare_example.ps1 -GutPath "<path-to-GUT>/addons/gut"
@@ -165,8 +165,8 @@ The framework suite runs headless against the prepared host:
 ./tools/verify_framework.ps1 -Repeats 3
 ```
 
-Current verification (2026-11-20): **806 tests / 5,290 assertions across 48 test
-scripts**, exit code 0, no leaked-instance or retained-resource warnings. See the
+The Windows verification baseline passed **829 tests and 5,459 assertions**
+per run, with exit code 0 and no leaked-instance or retained-resource warnings. See the
 [production readiness contract](docs/architecture/production_readiness.md) for
 scope, genre profiles and release gates.
 
@@ -207,6 +207,7 @@ See [`tests/README.md`](tests/README.md) for the full test inventory.
   [Radiant Story Manager](docs/user%20guide/radiant.md)
 - [Save system](docs/user%20guide/save_system.md) and
   [World streaming](docs/user%20guide/streaming.md)
+- [Inventory, maps, conversations, settlements and followers](docs/user%20guide/player_services.md)
 
 ### Architecture and status
 
@@ -223,7 +224,7 @@ The full documentation index lives in [`docs/intro.md`](docs/intro.md).
 
 ## Compatibility and status
 
-- **Production engine:** Godot 4.6.3 on Windows. Earlier 4.4.1 verification is
+- **Production engine:** Godot 4.7.2 on Windows. Earlier 4.4.1 verification is
   historical; it is not the release gate for this version.
 - **Test runner:** GUT 9.6.1 (9.4.0 remains supported for older test hosts).
 - **Plugin version:** `1.6.0`.

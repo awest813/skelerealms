@@ -4,13 +4,13 @@ A small, playable graybox encounter using Skelerealms' combat, inventory,
 weapon, streaming and save systems. Two wardens guard a shrine and crypt.
 Defeat both, approach their gold markers and recover 50 gold.
 
-From the repository root, with the pinned Godot 4.6.3 dependencies installed:
+From the repository root, with the pinned Godot 4.7.2 dependencies installed:
 
 ```powershell
 $env:APPDATA = Join-Path (Get-Location) '.local/appdata'
 ./tools/prepare_example.ps1 -GutPath '.local/gut-9.6.1/Gut-9.6.1/addons/gut'
-./.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe --editor --path .local/example --import
-./.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe --path .local/example res://fantasy.tscn
+./.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe --editor --path .local/example --import
+./.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe --path .local/example res://fantasy.tscn
 ```
 
 You can also open `.local/example/project.godot` in Godot, open

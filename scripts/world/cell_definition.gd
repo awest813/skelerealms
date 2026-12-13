@@ -1,3 +1,4 @@
+@tool
 class_name CellDefinition
 extends Resource
 ## One streaming cell of an exterior worldspace: a grid square whose scene

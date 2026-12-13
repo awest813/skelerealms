@@ -51,6 +51,12 @@ enum FireMode {
 ## Shots per burst when [member fire_mode] is BURST.
 @export var burst_count: int = 3
 
+@export_category("Hitscan")
+## Local horizontal and vertical slopes for the rays in one shot. An empty
+## pattern fires one straight ray through the weapon's regular aim spread.
+## Each entry deals the attack action's damage once if it hits.
+@export var projectile_offsets:PackedVector2Array
+
 @export_category("Handling")
 ## Base hip-fire spread in degrees.
 @export var spread: float = 2.0
@@ -131,6 +137,8 @@ func validate() -> Array[String]:
 			issues.append("negative_magazine_size")
 		if reload_time <= 0.0:
 			issues.append("nonpositive_reload_time")
+	if not HitPipeline.valid_hitscan_pattern(projectile_offsets):
+		issues.append("invalid_projectile_offsets")
 	if shot_interval < 0.0:
 		issues.append("negative_shot_interval")
 	if fire_mode == FireMode.BURST and burst_count <= 0:

@@ -43,16 +43,21 @@ func _show_preview() -> void:
 func _sync() -> void:
 	if not Engine.is_editor_hint():
 		return
-	
-	if not entity:
+	# Export templates do not expose EditorInterface as a GDScript identifier.
+	# Resolve it only while running the placement tool in the editor.
+	if not entity or not Engine.has_singleton("EditorInterface"):
 		return
-	
+	var editor := Engine.get_singleton("EditorInterface")
+	var scene_root := editor.call("get_edited_scene_root") as Node
+	if scene_root == null:
+		return
+
 	var e:SKEntity = entity.instantiate()
 	if not e:
 		return
 	
 	e.position = global_position
-	e.world = EditorInterface.get_edited_scene_root().name
+	e.world = scene_root.name
 	
 	entity.pack(e)
 	e.free()

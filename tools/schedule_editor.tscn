@@ -11,22 +11,6 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_gl0yl")
 
-[node name="ScrollContainer" type="ScrollContainer" parent="."]
-layout_mode = 2
-mouse_filter = 0
-
-[node name="HBoxContainer" type="HBoxContainer" parent="ScrollContainer"]
-custom_minimum_size = Vector2(4096, 0)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-script = ExtResource("4_0h8dh")
-
-[node name="Container" type="Control" parent="."]
-unique_name_in_owner = true
-layout_mode = 2
-mouse_filter = 2
-
 [node name="VBoxContainer" type="VBoxContainer" parent="."]
 layout_mode = 2
 mouse_filter = 2
@@ -34,6 +18,10 @@ mouse_filter = 2
 [node name="HBoxContainer" type="HBoxContainer" parent="VBoxContainer"]
 layout_mode = 2
 mouse_filter = 2
+
+[node name="Heading" type="Label" parent="VBoxContainer/HBoxContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="Button" type="Button" parent="VBoxContainer/HBoxContainer"]
 layout_mode = 2
@@ -45,3 +33,31 @@ item_count = 1
 selected = 0
 popup/item_0/text = "SandboxSchedule"
 popup/item_0/id = 0
+
+[node name="Scroll" type="ScrollContainer" parent="VBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+follow_focus = true
+
+[node name="Canvas" type="Control" parent="VBoxContainer/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="Markers" type="HBoxContainer" parent="VBoxContainer/Scroll/Canvas"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("4_0h8dh")
+
+[node name="Container" type="Control" parent="VBoxContainer/Scroll/Canvas"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

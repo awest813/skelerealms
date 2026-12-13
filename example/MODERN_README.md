@@ -7,12 +7,12 @@ post-apocalyptic encounter scripts.
 
 ## Launch
 
-From the repository root, with Godot 4.6.3 installed under `.local`:
+From the repository root, with Godot 4.7.2 installed under `.local`:
 
 ```powershell
 ./tools/prepare_example.ps1 -OutputPath '.local/modern'
 $env:APPDATA = Join-Path (Get-Location) '.local/modern_userdata'
-$engine = './.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe'
+$engine = './.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe'
 & $engine --headless --path .local/modern --editor --import
 & $engine --path .local/modern res://modern.tscn
 ```

@@ -20,6 +20,11 @@ var engine := QuestGraphEngine.new()
 func _ready() -> void:
 	add_to_group("savegame_gameinfo")
 	engine.entity_finder = _default_entity_finder
+	var config := SkeleRealmsGlobal.config
+	if config:
+		for definition in config.quests:
+			if definition and not definition.id.is_empty() and not get_quest_state(definition.id):
+				register_quest(definition)
 
 
 ## Register a [QuestDefinition] resource with the engine.

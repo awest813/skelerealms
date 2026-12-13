@@ -7,6 +7,7 @@ var _connected_puppet: Node3D
 var _travel_loader: WorldLoader
 var _arrival_world: String
 var _arrival_position: Vector3
+var _arrival_orientation: Variant
 
 ## Per-damage-type resistance modifiers. Keys are StringName damage types,
 ## values are multipliers (1.0 = full damage, 0.5 = half damage, 0.0 = immune).
@@ -21,8 +22,8 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	var teleport_component := parent_entity.get_node_or_null("TeleportComponent") as TeleportComponent
-	if teleport_component and not teleport_component.teleporting.is_connected(teleport):
-		teleport_component.teleporting.connect(teleport)
+	if teleport_component and not teleport_component.arrival_requested.is_connected(_request_arrival):
+		teleport_component.arrival_requested.connect(_request_arrival)
 	var damageable := parent_entity.get_node_or_null("DamageableComponent") as DamageableComponent
 	if damageable and not damageable.damaged.is_connected(on_damage):
 		damageable.damaged.connect(on_damage)
@@ -84,7 +85,11 @@ func _process(_delta: float) -> void:
 
 ## Change world first; apply arrival only after a successful commit.
 func teleport(world: String, pos: Vector3) -> void:
-	if GameInfo.is_loading:
+	_request_arrival(world, pos, null)
+
+
+func _request_arrival(world:String, pos:Vector3, orientation:Variant) -> void:
+	if GameInfo.is_loading or is_instance_valid(_travel_loader):
 		return
 	var loader := get_tree().root.find_child("WorldLoader", true, false) as WorldLoader
 	if not loader:
@@ -93,17 +98,14 @@ func teleport(world: String, pos: Vector3) -> void:
 	_travel_loader = loader
 	_arrival_world = world
 	_arrival_position = pos
+	_arrival_orientation = orientation
 	loader.world_loading_ready.connect(_finish_teleport)
 	loader.world_loading_failed.connect(_cancel_teleport)
 	if not loader.load_world(world):
 		_disconnect_travel()
 
 func _finish_teleport() -> void:
-	parent_entity.world = _arrival_world
-	parent_entity.position = _arrival_position
-	var spawner := parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
-	if spawner:
-		spawner.set_puppet_position(_arrival_position)
+	TeleportComponent.apply_arrival(parent_entity, _arrival_world, _arrival_position, _arrival_orientation)
 	_disconnect_travel()
 
 func _cancel_teleport(_message: String) -> void:
@@ -116,3 +118,4 @@ func _disconnect_travel() -> void:
 		if _travel_loader.world_loading_failed.is_connected(_cancel_teleport):
 			_travel_loader.world_loading_failed.disconnect(_cancel_teleport)
 	_travel_loader = null
+	_arrival_orientation = null

@@ -14,15 +14,26 @@ static func validate_doors(world_root: Node, worlds: Dictionary) -> Array:
 	var doors := world_root.find_children("*", "Door", true, false)
 	for door in doors:
 		var path := str((door as Node).get_path())
-		var dest = (door as Door).destination_instance
-		if dest == null:
-			issues.append({"type": "door_without_destination", "node": path, "detail": "Door has no destination instance."})
-			continue
-		if String(dest.world).is_empty():
-			issues.append({"type": "door_without_world", "node": path, "detail": "Door destination names no world."})
-		elif not worlds.has(String(dest.world)):
-			issues.append({"type": "door_unknown_world", "node": path, "detail": "Door destination world '%s' is not a known world." % dest.world})
+		var issue := door_destination_issue((door as Door).destination_instance, worlds)
+		if not issue.is_empty():
+			issue.node = path
+			issues.append(issue)
 	return issues
+
+
+static func door_destination_issue(destination:DoorInstance, worlds:Dictionary) -> Dictionary:
+	if destination == null:
+		return {"type": "door_without_destination", "detail": "Door has no destination instance."}
+	if destination.world.is_empty():
+		return {"type": "door_without_world", "detail": "Door destination names no world."}
+	var matches:Variant = worlds.get(String(destination.world))
+	if matches == null:
+		return {"type": "door_unknown_world", "detail": "Door destination world '%s' is not a known world." % destination.world}
+	if matches is PackedStringArray and matches.size() > 1:
+		return {"type": "door_ambiguous_world", "detail": "World ID '%s' matches multiple scenes:\n%s" % [destination.world, "\n".join(matches)]}
+	if not destination.position.is_finite() or not destination.rotation.is_finite():
+		return {"type": "door_invalid_pose", "detail": "Door destination position or rotation is invalid."}
+	return {}
 
 
 ## Cell layout sanity, delegated to the worldspace definition.

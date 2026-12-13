@@ -54,6 +54,162 @@ class MapMarker:
 
 ## All registered markers (id → MapMarker).
 var _markers: Dictionary[StringName, MapMarker] = {}
+@export var persist_exploration := false
+var _discovered:Dictionary[StringName, Dictionary] = {}
+var _waypoints:Dictionary[StringName, Vector3] = {}
+var _regions:Dictionary[StringName, Dictionary] = {}
+signal exploration_changed(world:StringName)
+
+
+func _ready() -> void:
+	if persist_exploration:
+		add_to_group("savegame_other")
+
+
+## Returns true the first time this location is discovered in this world.
+func discover(world:StringName, location:StringName) -> bool:
+	if world.is_empty() or location.is_empty():
+		return false
+	if not _discovered.has(world):
+		_discovered[world] = {}
+	if _discovered[world].has(location):
+		return false
+	_discovered[world][location] = true
+	exploration_changed.emit(world)
+	return true
+
+
+func is_discovered(world:StringName, location:StringName) -> bool:
+	return _discovered.get(world, {}).has(location)
+
+
+func discovered_count(world:StringName) -> int:
+	return _discovered.get(world, {}).size()
+
+
+## Register an X/Z rectangle revealed by a discovery ID in this world.
+## Authored regions are configured before restoring exploration saves.
+func register_discovery_region(world:StringName, location:StringName, bounds:Rect2) -> bool:
+	if world.is_empty() or location.is_empty() or not bounds.is_finite() or not bounds.has_area():
+		return false
+	if not _regions.has(world):
+		_regions[world] = {}
+	_regions[world][location] = bounds
+	exploration_changed.emit(world)
+	return true
+
+
+func has_discovery_regions(world:StringName) -> bool:
+	return _regions.has(world)
+
+
+## Reveal all authored regions containing this position. Returns the number
+## of first-time discoveries. Height is ignored.
+func discover_at_position(world:StringName, position:Vector3) -> int:
+	if not position.is_finite():
+		return 0
+	var found := 0
+	var point := Vector2(position.x, position.z)
+	var regions:Dictionary = _regions.get(world, {})
+	for id in regions.keys():
+		if regions[id].has_point(point) and discover(world, id):
+			found += 1
+	return found
+
+
+func get_revealed_regions(world:StringName) -> Array[Rect2]:
+	var visible:Array[Rect2] = []
+	var regions:Dictionary = _regions.get(world, {})
+	var known:Dictionary = _discovered.get(world, {})
+	for id in known:
+		if regions.has(id):
+			visible.append(regions[id])
+	return visible
+
+
+## Worlds without discovery regions retain unrestricted map behavior.
+func is_position_revealed(world:StringName, position:Vector3) -> bool:
+	if not position.is_finite():
+		return false
+	if not has_discovery_regions(world):
+		return true
+	var point := Vector2(position.x, position.z)
+	var known:Dictionary = _discovered.get(world, {})
+	var regions:Dictionary = _regions[world]
+	for id in known:
+		if regions.has(id) and regions[id].has_point(point):
+			return true
+	return false
+
+
+func set_waypoint(world:StringName, position:Vector3) -> bool:
+	if world.is_empty() or not is_position_revealed(world, position):
+		return false
+	_waypoints[world] = position
+	exploration_changed.emit(world)
+	return true
+
+
+func clear_waypoint(world:StringName) -> void:
+	if _waypoints.erase(world):
+		exploration_changed.emit(world)
+
+
+## Returns null when the player has not set a waypoint in this world.
+func get_waypoint(world:StringName) -> Variant:
+	var point:Variant = _waypoints.get(world)
+	return point if point is Vector3 and is_position_revealed(world, point) else null
+
+
+func save() -> Dictionary:
+	var discovered := {}
+	for world in _discovered:
+		discovered[str(world)] = _discovered[world].keys().map(func(id:Variant): return str(id))
+	var waypoints := {}
+	for world in _waypoints:
+		var position:Variant = get_waypoint(world)
+		if position is Vector3:
+			waypoints[str(world)] = [position.x, position.y, position.z]
+	return {"discovered": discovered, "waypoints": waypoints}
+
+
+func load_data(data:Dictionary) -> void:
+	var affected := {GameInfo.world: true}
+	for world in _discovered:
+		affected[world] = true
+	for world in _waypoints:
+		affected[world] = true
+	_discovered.clear()
+	_waypoints.clear()
+	var discovered:Variant = data.get("discovered")
+	if discovered is Dictionary:
+		for world in discovered:
+			if str(world).is_empty() or not discovered[world] is Array:
+				continue
+			var locations := {}
+			for location in discovered[world]:
+				if location is String and not location.is_empty():
+					locations[StringName(location)] = true
+			_discovered[StringName(world)] = locations
+			affected[StringName(world)] = true
+	var waypoints:Variant = data.get("waypoints")
+	if waypoints is Dictionary:
+		for world in waypoints:
+			var raw:Variant = waypoints[world]
+			if str(world).is_empty() or not raw is Array or raw.size() != 3:
+				continue
+			if not raw.all(func(value:Variant): return typeof(value) in [TYPE_INT, TYPE_FLOAT]):
+				continue
+			var position := Vector3(raw[0], raw[1], raw[2])
+			if is_position_revealed(StringName(world), position):
+				_waypoints[StringName(world)] = position
+				affected[StringName(world)] = true
+	for world in affected:
+		exploration_changed.emit(world)
+
+
+func reset_data() -> void:
+	load_data({})
 
 ## Emitted when a marker is added or updated.
 signal marker_added(marker: MapMarker)

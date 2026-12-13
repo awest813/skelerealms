@@ -24,6 +24,17 @@ without a loaded `SKConfig` bank safely instead of crashing.
 
 ## Perks
 
+Create a **Perk** from **Content Browser → New Record** and open **Perk
+Tree…** to view the project's prerequisites. Drag from a prerequisite's
+output to the perk it unlocks. Select a perk to inspect it, remove a
+prerequisite, or save its graph edits. **Validate** finds missing IDs,
+unresolved links, and circular chains.
+
+Set level and skill gates and effects in the Inspector. Save the record,
+then select **Register Perk** from the Content Browser to install it at
+game startup. The graph includes standalone perks before registration so
+you can design the chain first.
+
 A `Perk` resource declares requirements and effects:
 
 | Field | Description |

@@ -54,6 +54,27 @@ func get_disposition(speaker: String) -> int:
 	return 0
 
 
+## Resolve a persuasion roll using the session's random source.
+func resolve_persuasion(chance:float, rng:RandomNumberGenerator) -> bool:
+	return rng.randf_range(0.0, 100.0) < chance
+
+
+func is_companion_recruited(companion_id:StringName) -> bool:
+	return CompanionSystem.get_party().has(companion_id)
+
+
+func get_companion_affinity(companion_id:StringName) -> int:
+	return CompanionSystem.get_affinity(companion_id)
+
+
+func recruit_companion(companion_id:StringName) -> bool:
+	return CompanionSystem.recruit(companion_id)
+
+
+func dismiss_companion(companion_id:StringName) -> bool:
+	return CompanionSystem.dismiss(companion_id)
+
+
 ## Emit a custom event. Override to handle game-specific events.
 func emit_event(event_id: StringName, payload: Dictionary = {}) -> void:
 	push_warning("DialogueContext: Unhandled event '%s'. Override emit_event() to handle." % event_id)

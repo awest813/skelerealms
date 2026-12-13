@@ -20,6 +20,7 @@ var worldspace: WorldspaceDefinition
 signal origin_updated(position:Vector3)
 var _origin_elapsed:float = 0.0
 var _last_origin:Vector3
+var _last_cell:Vector2i
 var _has_origin:bool = false
 var _automatic_pending:bool = false
 var _stream_generation:int = 0
@@ -45,7 +46,7 @@ func start(space: WorldspaceDefinition) -> bool:
 	_manager.active_radius = space.active_radius
 	_manager.preload_radius = space.preload_radius
 	_manager.source = CellChunkSource.new(space)
-	_manager.adapter = CellChunkAdapter.new(self, space.cell_size)
+	_manager.adapter = CellChunkAdapter.new(self, space.cell_size, space.id)
 	_previous_fade_distance = float(ProjectSettings.get_setting("skelerealms/actor_fade_distance", 100.0))
 	ProjectSettings.set_setting("skelerealms/actor_fade_distance", space.actor_fade_distance)
 	if SKEntityManager.instance:
@@ -61,18 +62,20 @@ func _process(delta:float) -> void:
 		return
 	_origin_elapsed = 0.0
 	var position := origin_node.global_position
-	var cell_changed := not _has_origin or SKChunkUtils.world_to_chunk_coords(position, worldspace.cell_size) != SKChunkUtils.world_to_chunk_coords(_last_origin, worldspace.cell_size)
+	var coords := get_cell_coordinates(position)
+	var cell_changed := not _has_origin or coords != _last_cell
 	if cell_changed or position.distance_to(_last_origin) >= maxf(origin_update_distance, 0.01):
-		_automatic_refresh(position)
+		_automatic_refresh(position, coords)
 
 
-func _automatic_refresh(position:Vector3) -> void:
+func _automatic_refresh(position:Vector3, coords:Vector2i) -> void:
 	var generation := _stream_generation
 	_automatic_pending = true
 	await update_origin(position)
 	if generation != _stream_generation:
 		return
 	_last_origin = position
+	_last_cell = coords
 	_has_origin = true
 	_automatic_pending = false
 	origin_updated.emit(position)
@@ -101,7 +104,12 @@ func retry_failed_cells() -> int:
 func update_origin(world_position: Vector3) -> void:
 	if worldspace == null or _manager == null:
 		return
-	await _manager.update(world_position)
+	await _manager.update(to_local(world_position))
+
+
+## Convert a world-space position to this streamer's grid.
+func get_cell_coordinates(world_position:Vector3) -> Vector2i:
+	return SKChunkUtils.world_to_chunk_coords(to_local(world_position), worldspace.cell_size) if worldspace else Vector2i.ZERO
 
 
 ## Cell ids currently mounted (streamed-in exteriors).

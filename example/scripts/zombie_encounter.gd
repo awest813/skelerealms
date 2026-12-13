@@ -3,6 +3,7 @@ extends Node3D
 
 const DamagePolicy := preload("res://scripts/zombie_damage.gd")
 const PauseMenu := preload("res://scripts/encounter_pause_menu.gd")
+const WORLD := &"last_light"
 const CENTERS := [Vector3(16, 0, 16), Vector3(112, 0, 16)]
 @export var save_slot:String = "last_light"
 var ai_enabled:bool = true
@@ -24,6 +25,7 @@ var selected:int = 0
 var sector:int = 0
 var infection:float = 0
 var supplies:Dictionary = {"medkit": 2, "antidote": 1, "lure": 3}
+var _noise:AudioEventEmitter
 var alerts:Dictionary = {}
 var last_heard:Dictionary = {}
 var evac_called:bool = false
@@ -54,8 +56,11 @@ func _ready() -> void:
 	SaveSystem._snapshot = {}
 	manager = SKEntityManager.new()
 	add_child(manager)
-	GameInfo.world = &"last_light"
+	GameInfo.world = WORLD
 	GameInfo.is_loading = false
+	_noise = AudioEventEmitter.new()
+	_noise.world_id = WORLD
+	add_child(_noise)
 	_make_weapons()
 	player = _actor("zombie_player", CENTERS[0] + Vector3(0, 0.1, 10))
 	_inventory().add_ammo(&"rifle_round", 36)
@@ -85,7 +90,7 @@ func _ready() -> void:
 	streamer = CellStreamer.new()
 	add_child(streamer)
 	var world := WorldspaceDefinition.new()
-	world.id = &"last_light"
+	world.id = WORLD
 	world.cell_size = 32
 	world.active_radius = 0
 	world.preload_radius = 0
@@ -150,7 +155,7 @@ func select_weapon(index:int) -> void:
 	if is_instance_valid(_crowbar_visual): _crowbar_visual.visible = selected == 1
 
 func _on_shot(_action:CombatAction) -> void:
-	emit_noise(body.position, 28)
+	emit_noise(body.position, 28, &"gunshot")
 	var result := controller.resolve_shot(get_world_3d().direct_space_state, camera.global_position, -camera.global_basis.z, _exclusions())
 	_flash_time = 0.06
 	camera.rotation.x = clampf(camera.rotation.x + deg_to_rad(0.45), -1.4, 1.4)
@@ -250,6 +255,10 @@ func _sync_visuals() -> void:
 			arm.position = Vector3(x, 1.15, -0.25)
 			arm.material_override = material
 			puppet.add_child(arm)
+		var ears := PerceptionEars.new()
+		ears.world_id = WORLD
+		ears.noise_heard.connect(_on_noise_heard.bind(enemy))
+		puppet.add_child(ears)
 		add_child(puppet)
 		puppet.look_at(Vector3(body.position.x, puppet.position.y, body.position.z), Vector3.UP)
 		_add_hurtbox(puppet, enemy)
@@ -312,7 +321,7 @@ func interact() -> bool:
 				enemies[i].position = CENTERS[0] + Vector3(-6 + (i % 3) * 6, 0.1, -2 - (i % 2) * 3)
 			_sync_visuals()
 		evac_called = true
-		emit_noise(body.position, 32)
+		emit_noise(body.position, 32, &"evacuation")
 		_message = "Evacuation called. Stay at the beacon for ten seconds."
 		return true
 	if not crates[sector] and pos.distance_to(CENTERS[sector] + Vector3(-6, 0.1, 9)) < 3:
@@ -347,13 +356,13 @@ func use_supply(kind:String) -> bool:
 	_message = "Used " + kind + "."
 	return true
 
-func emit_noise(origin:Vector3, radius:float) -> void:
-	if not origin.is_finite() or not is_finite(radius) or radius <= 0: return
-	for i in range(sector * 6, sector * 6 + 6):
-		var enemy := enemies[i]
-		if enemy.get_node("VitalsComponent").is_dead or enemy.position.distance_to(origin) > radius: continue
+func emit_noise(origin:Vector3, radius:float, kind:StringName = &"") -> void:
+	_noise.emit_noise_at(to_global(origin), radius, kind)
+
+func _on_noise_heard(_emitter:AudioEventEmitter, origin:Vector3, _radius:float, _kind:StringName, enemy:SKEntity) -> void:
+	if not enemy.get_node("VitalsComponent").is_dead:
 		alerts[enemy.name] = 8.0
-		last_heard[enemy.name] = origin
+		last_heard[enemy.name] = to_local(origin)
 
 func throw_lure() -> bool:
 	if not _can_act() or supplies.lure <= 0: return false
@@ -364,7 +373,7 @@ func throw_lure() -> bool:
 	var collision := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not collision.is_empty(): target = collision.position + collision.normal * 0.5
 	target.y = 0.1
-	emit_noise(target, 24)
+	emit_noise(target, 24, &"lure")
 	supplies.lure -= 1
 	_message = "Noisemaker thrown eight metres ahead."
 	return true

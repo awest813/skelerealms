@@ -292,6 +292,7 @@ func try_fire() -> FireResult:
 	if definition.uses_condition(): condition = maxf(0, condition - definition.condition_wear_per_shot)
 	_shot_cooldown = definition.shot_interval
 	last_shot = {"action": action, "weapon_id": definition.id, "damage_scale": definition.condition_damage_scale(condition),
+		"projectile_offsets": definition.projectile_offsets.duplicate(),
 		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
 		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
 		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}

@@ -7,4 +7,12 @@ extends Resource
 
 
 func resolve() -> bool:
-	return randf() <= chance
+	var probability := roll_probability(template, chance)
+	if probability <= 0.0:
+		return false
+	var roll := randf()
+	return probability >= 1.0 or roll < probability
+
+
+static func roll_probability(scene:PackedScene, probability:float) -> float:
+	return clampf(probability, 0.0, 1.0) if scene and is_finite(probability) else 0.0

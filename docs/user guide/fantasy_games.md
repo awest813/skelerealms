@@ -25,6 +25,25 @@ delivery is hitscan. Use `CombatProjectile` when a shot needs travel time; the
 Ashen Ward bow demonstrates physical arrows. See [combat](combat.md),
 [weapons](weapons.md) and [persistent status effects](status_effects.md).
 
+## Author spells and status effects
+
+In **Content Browser**, choose **New Record → Status Effect**. The new
+effect changes health, moxie, or will at a rate per second for its
+**Duration**. Positive amounts restore the vital. Negative amounts
+drain it. Save the effect and click **Register Effect** in the browser to
+add its name to the project's startup registry.
+
+Choose **New Record → Spell**. In the Inspector, use **Spell Effects**
+to add registered effects. Enter an ID directly for effects registered
+by game scripts. **Self** applies the effects to the caster. **Aimed**
+applies them to the first body hit within **Reach**. An attempted cast
+spends **Will Cost** before an aimed hit is resolved.
+
+Load the saved spell into a `SpellHand` with `load_spell()`. Set the hand's
+`entity` to the caster and connect the cast input to `cast_spell()`. Actors
+receiving effects need an `EffectsComponent`. Use a `VitalsComponent` for
+will costs and vital changes.
+
 ## Custom spell lifecycle
 
 Place a `SpellHand` beneath the actor's hand, staff socket or other `Node3D`.

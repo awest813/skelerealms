@@ -22,10 +22,10 @@ jobs:
       - name: Prepare pinned engine and test runner
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force .local/godot-4.6.3, .local/gut-9.6.1 | Out-Null
-          Invoke-WebRequest 'https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip' -OutFile .local/godot.zip
-          Expand-Archive .local/godot.zip .local/godot-4.6.3
-          New-Item -ItemType File .local/godot-4.6.3/_sc_ | Out-Null
+          New-Item -ItemType Directory -Force .local/godot-4.7.2, .local/gut-9.6.1 | Out-Null
+          Invoke-WebRequest 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -OutFile .local/godot.zip
+          Expand-Archive .local/godot.zip .local/godot-4.7.2
+          New-Item -ItemType File .local/godot-4.7.2/_sc_ | Out-Null
           Invoke-WebRequest 'https://github.com/bitwes/Gut/archive/refs/tags/v9.6.1.zip' -OutFile .local/gut.zip
           Expand-Archive .local/gut.zip .local/gut-9.6.1
       - name: Import, repeated framework runs and smoke test

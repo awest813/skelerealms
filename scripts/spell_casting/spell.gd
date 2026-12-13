@@ -76,14 +76,13 @@ func _find_spell_targets_in_range(pos:Vector3, radius:float, ignore_self:bool = 
 
 
 ## Apply a spell effect to an object.
-## Only works if target is of type [SpellTargetComponent] or [SpellTargetObject].
+## Accepts an [EffectsComponent] or either legacy spell-target adapter.
 func _apply_spell_effect_to(target:Variant, effect:StringName) -> void:
-	# return early if invalid object
-	if not target is SpellTargetComponent and not target is SpellTargetObject:
-		return
-	if target is SpellTargetObject:
+	if target is EffectsComponent and is_instance_valid(target.host):
+		target.add_effect(effect)
+	elif target is SpellTargetObject:
 		target.apply_effect(effect)
-	else:
+	elif target is SpellTargetComponent:
 		target.add_effect(effect)
 
 

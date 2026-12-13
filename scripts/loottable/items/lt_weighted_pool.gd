@@ -17,22 +17,17 @@ extends SKLootTableItem
 
 
 func resolve() -> SKLootTable.LootTableResult:
-	var pool: Array[SKLTWeightedItem] = []
-	for c: Node in get_children():
-		if c is SKLTWeightedItem and c.weight > 0.0:
-			pool.append(c as SKLTWeightedItem)
+	return _roll_entries(eligible_entries(get_children()))
 
-	if pool.is_empty():
-		return SKLootTable.LootTableResult.new()
 
+func _roll_entries(remaining:Array[SKLTWeightedItem]) -> SKLootTable.LootTableResult:
 	var output := SKLootTable.LootTableResult.new()
-	var remaining: Array[SKLTWeightedItem] = pool.duplicate()
 	var n: int = picks if allow_duplicates else mini(picks, remaining.size())
 
 	for _i: int in n:
 		if remaining.is_empty():
 			break
-		var selected: SKLTWeightedItem = _pick_weighted(remaining)
+		var selected := pick_weighted(remaining, randf())
 		output.concat(selected.resolve())
 		if not allow_duplicates:
 			remaining.erase(selected)
@@ -40,12 +35,20 @@ func resolve() -> SKLootTable.LootTableResult:
 	return output
 
 
-func _pick_weighted(pool: Array[SKLTWeightedItem]) -> SKLTWeightedItem:
+static func eligible_entries(children:Array[Node]) -> Array[SKLTWeightedItem]:
+	var pool:Array[SKLTWeightedItem] = []
+	for child in children:
+		if child is SKLTWeightedItem and child.weight > 0.0:
+			pool.append(child)
+	return pool
+
+
+static func pick_weighted(pool:Array[SKLTWeightedItem], unit_roll:float) -> SKLTWeightedItem:
 	var total: float = 0.0
 	for item: SKLTWeightedItem in pool:
 		total += item.weight
 
-	var roll: float = randf() * total
+	var roll := unit_roll * total
 	var accum: float = 0.0
 	for item: SKLTWeightedItem in pool:
 		accum += item.weight

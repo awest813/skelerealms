@@ -1,0 +1,70 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://addons/skelerealms/tools/world_preview.gd" id="1"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/world/cell_streamer.gd" id="2"]
+
+[sub_resource type="Environment" id="Environment_preview"]
+background_mode = 1
+background_color = Color(0.11, 0.15, 0.19, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.82, 0.89, 1, 1)
+ambient_light_energy = 0.75
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status"]
+content_margin_left = 13.0
+content_margin_top = 9.0
+content_margin_right = 13.0
+content_margin_bottom = 9.0
+bg_color = Color(0.07, 0.1, 0.13, 0.92)
+corner_radius_bottom_left = 6
+corner_radius_bottom_right = 6
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+
+[node name="WorldPreview" type="Node3D"]
+script = ExtResource("1")
+
+[node name="CellStreamer" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="PreviewFocus" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="."]
+rotation = Vector3(-1.5707963, 0, 0)
+projection = 1
+current = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_preview")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.9, -0.5, 0)
+shadow_enabled = true
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Status" type="Label" parent="Overlay"]
+anchor_right = 1.0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = -20.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_status")
+autowrap_mode = 3
+
+[node name="RoutePanel" type="PanelContainer" parent="Overlay"]
+visible = false
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -70.0
+offset_right = -20.0
+offset_bottom = -20.0
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_status")
+
+[node name="Controls" type="HBoxContainer" parent="Overlay/RoutePanel"]
+layout_mode = 2
+mouse_filter = 1
+theme_override_constants/separation = 10

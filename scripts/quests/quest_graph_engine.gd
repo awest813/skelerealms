@@ -161,15 +161,18 @@ func register_quest(definition: QuestDefinition) -> void:
 ## which would let parameter substitution mutate the registered template.
 func _clone_definition(definition: QuestDefinition) -> QuestDefinition:
 	var clone: QuestDefinition = definition.duplicate(true)
-	clone.nodes = []
+	var nodes:Array[QuestNodeDefinition] = []
 	for node: QuestNodeDefinition in definition.nodes:
-		clone.nodes.append(node.duplicate(true) as QuestNodeDefinition)
-	clone.aliases = []
+		nodes.append(node.duplicate(true) as QuestNodeDefinition)
+	clone.nodes = nodes
+	var aliases:Array[QuestAlias] = []
 	for alias: QuestAlias in definition.aliases:
-		clone.aliases.append(alias.duplicate(true) as QuestAlias)
-	clone.stages = []
+		aliases.append(alias.duplicate(true) as QuestAlias)
+	clone.aliases = aliases
+	var stages:Array[QuestStage] = []
 	for stage: QuestStage in definition.stages:
-		clone.stages.append(stage.duplicate(true) as QuestStage)
+		stages.append(stage.duplicate(true) as QuestStage)
+	clone.stages = stages
 	return clone
 
 
@@ -180,7 +183,7 @@ func _install_definition(definition: QuestDefinition) -> void:
 	for node: QuestNodeDefinition in definition.nodes:
 		node_map[node.id] = node
 	_node_maps[definition.id] = node_map
-	_successor_maps[definition.id] = _build_successor_map(definition, node_map)
+	_successor_maps[definition.id] = _build_successor_map(definition)
 
 
 ## Activate a quest. Returns true if the quest was activated.
@@ -511,16 +514,28 @@ func _resolve_target(quest_id: StringName, node: QuestNodeDefinition, state: Que
 ## An empty Array means the aliases are sound.
 func validate_aliases(definition: QuestDefinition) -> Array:
 	var issues: Array = []
-	var seen := {}
-	for alias: QuestAlias in definition.aliases:
+	var seen:Dictionary[StringName, int] = {}
+	for index in range(definition.aliases.size()):
+		var alias := definition.aliases[index]
+		if not alias or alias.id.is_empty():
+			issues.append({
+				"type": "missing_alias",
+				"alias_id": &"",
+				"detail": "Alias at position %d needs an ID." % (index + 1),
+			})
+			continue
 		if seen.has(alias.id):
 			issues.append({
 				"type": "duplicate_alias",
 				"alias_id": alias.id,
 				"detail": "Duplicate alias id '%s'." % alias.id,
 			})
-		seen[alias.id] = true
-	for alias: QuestAlias in definition.aliases:
+		else:
+			seen[alias.id] = index
+	for index in range(definition.aliases.size()):
+		var alias := definition.aliases[index]
+		if not alias:
+			continue
 		var anchor := alias.nearest_to
 		if anchor.is_empty() or anchor == &"player":
 			continue
@@ -531,13 +546,7 @@ func validate_aliases(definition: QuestDefinition) -> Array:
 				"detail": "Alias '%s' anchors to unknown '%s' (must be &\"player\" or another alias)." % [alias.id, anchor],
 			})
 			continue
-		var self_index := definition.aliases.find(alias)
-		var anchor_index := -1
-		for i in definition.aliases.size():
-			if (definition.aliases[i] as QuestAlias).id == anchor:
-				anchor_index = i
-				break
-		if anchor_index >= self_index:
+		if seen[anchor] >= index:
 			issues.append({
 				"type": "forward_anchor",
 				"alias_id": alias.id,
@@ -552,6 +561,17 @@ func get_quest_state(quest_id: StringName) -> QuestRuntimeState:
 	if not state:
 		return null
 	return QuestRuntimeState.deserialize(state.serialize())
+
+
+## Create an event matching an objective's resolved trigger and target.
+## Returns null if the quest or objective does not exist.
+func get_objective_event(quest_id:StringName, node_id:StringName) -> QuestEvent:
+	var state:QuestRuntimeState = _states.get(quest_id)
+	var nodes:Dictionary = _node_maps.get(quest_id, {})
+	var node:QuestNodeDefinition = nodes.get(node_id)
+	if not state or not node:
+		return null
+	return QuestEvent.new(node.trigger_type, _resolve_target(quest_id, node, state))
 
 
 ## Apply a game event (kill, pickup, talk, custom) to all active quests.
@@ -666,27 +686,29 @@ func restore_snapshot(snapshot: Dictionary) -> void:
 ## Validate the graph structure of a registered quest.
 ## Checks for unreachable nodes, dead-end nodes, and dependency cycles.
 func validate_graph(quest_id: StringName) -> QuestValidationReport:
+	var definition: QuestDefinition = _definitions.get(quest_id)
+	if definition:
+		return _analyze_graph(definition, _successor_maps.get(quest_id, {}))
 	var report := QuestValidationReport.new()
 	report.quest_id = quest_id
+	var issue := QuestValidationIssue.new()
+	issue.type = "not_found"
+	issue.node_id = &""
+	issue.detail = "Quest '%s' is not registered." % quest_id
+	report.valid = false
+	report.issues.append(issue)
+	return report
 
-	var definition: QuestDefinition = _definitions.get(quest_id)
-	if not definition:
-		var issue := QuestValidationIssue.new()
-		issue.type = "not_found"
-		issue.node_id = &""
-		issue.detail = "Quest '%s' is not registered." % quest_id
-		report.valid = false
-		report.issues.append(issue)
-		return report
 
-	var node_map := {}
-	for node: QuestNodeDefinition in definition.nodes:
-		node_map[node.id] = node
+## Analyze an authoring draft without registering a quest or creating runtime state.
+func validate_definition_graph(definition: QuestDefinition) -> QuestValidationReport:
+	return _analyze_graph(definition, _build_successor_map(definition))
 
+
+func _analyze_graph(definition: QuestDefinition, successors:Dictionary) -> QuestValidationReport:
+	var report := QuestValidationReport.new()
+	report.quest_id = definition.id
 	var start_ids := _get_start_node_ids(definition)
-	var start_set := {}
-	for sid: StringName in start_ids:
-		start_set[sid] = true
 
 	var completion_ids: Array[StringName] = []
 	if definition.completion_node_ids.size() > 0:
@@ -707,7 +729,7 @@ func validate_graph(quest_id: StringName) -> QuestValidationReport:
 		if reachable.has(current):
 			continue
 		reachable[current] = true
-		for successor: StringName in _get_all_successors(current, definition):
+		for successor: StringName in successors.get(current, []):
 			if not reachable.has(successor):
 				queue.append(successor)
 
@@ -725,7 +747,7 @@ func validate_graph(quest_id: StringName) -> QuestValidationReport:
 			continue
 		if completion_set.has(node.id):
 			continue
-		if _get_all_successors(node.id, definition).size() == 0:
+		if successors.get(node.id, []).is_empty():
 			var issue := QuestValidationIssue.new()
 			issue.type = "dead_end"
 			issue.node_id = node.id
@@ -734,15 +756,13 @@ func validate_graph(quest_id: StringName) -> QuestValidationReport:
 
 	# ── Cycle detection (DFS with color marking) ──
 	const WHITE = 0
-	const GRAY = 1
-	const BLACK = 2
 	var color := {}
 	for node: QuestNodeDefinition in definition.nodes:
 		color[node.id] = WHITE
 
 	for node: QuestNodeDefinition in definition.nodes:
 		if color[node.id] == WHITE:
-			_dfs_cycle_check(node.id, definition, color, report.issues)
+			_dfs_cycle_check(node.id, successors, color, report.issues)
 
 	report.valid = report.issues.is_empty()
 	return report
@@ -889,15 +909,10 @@ func _is_quest_completed(definition: QuestDefinition, states: Dictionary) -> boo
 
 ## Returns all successors (explicit next + implicit prerequisite-based) for validation.
 ## Uses the precomputed successor map for O(1) access.
-func _get_all_successors(node_id: StringName, definition: QuestDefinition) -> Array[StringName]:
-	var quest_successors: Dictionary = _successor_maps.get(definition.id, {})
-	return quest_successors.get(node_id, [] as Array[StringName])
-
-
 ## Build forward-edge successor map for a quest.
 ## For each node, the successors are: its explicit next_node_ids, plus any node
 ## whose prerequisites list includes this node (implicit edges).
-func _build_successor_map(definition: QuestDefinition, node_map: Dictionary) -> Dictionary:
+func _build_successor_map(definition: QuestDefinition) -> Dictionary:
 	# Pre-index prerequisite reverse edges: node_id -> [nodes_that_have_it_as_prereq]
 	var prereq_reverse: Dictionary = {}
 	for node: QuestNodeDefinition in definition.nodes:
@@ -923,11 +938,11 @@ func _build_successor_map(definition: QuestDefinition, node_map: Dictionary) -> 
 	return successor_map
 
 
-func _dfs_cycle_check(node_id: StringName, definition: QuestDefinition, color: Dictionary, issues: Array[QuestValidationIssue]) -> bool:
+func _dfs_cycle_check(node_id: StringName, successors:Dictionary, color: Dictionary, issues: Array[QuestValidationIssue]) -> bool:
 	const GRAY = 1
 	const BLACK = 2
 	color[node_id] = GRAY
-	for successor: StringName in _get_all_successors(node_id, definition):
+	for successor: StringName in successors.get(node_id, []):
 		if color.get(successor, 0) == GRAY:
 			var issue := QuestValidationIssue.new()
 			issue.type = "cycle"
@@ -937,7 +952,7 @@ func _dfs_cycle_check(node_id: StringName, definition: QuestDefinition, color: D
 			color[node_id] = BLACK
 			return true
 		if color.get(successor, 0) == 0: # WHITE
-			if _dfs_cycle_check(successor, definition, color, issues):
+			if _dfs_cycle_check(successor, successors, color, issues):
 				color[node_id] = BLACK
 				return true
 	color[node_id] = BLACK

@@ -59,6 +59,15 @@ func _ready() -> void:
 	_overlay_layer.layer = 30
 	_overlay_layer.name = "OverlayLayer"
 	add_child(_overlay_layer)
+	if SkeleRealmsGlobal.config and SkeleRealmsGlobal.config.use_stock_conversation_panel:
+		var conversation := SKConversationPanel.new()
+		conversation.service = self
+		register_menu(conversation.menu_key, conversation)
+		conversation.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		conversation.offset_left = -230
+		conversation.offset_right = 230
+		conversation.offset_top = -192
+		conversation.offset_bottom = -24
 
 
 ## Set the HUD shell instance. Called by the consuming project during setup.
@@ -94,6 +103,16 @@ func register_menu(menu_name:StringName, menu:Control) -> void:
 		_menu_stack[stack_index] = menu
 	if theme_resource and theme_resource.base_theme:
 		menu.theme = theme_resource.base_theme
+
+
+## Open the current session's mod report. Projects can register a custom "mods" page.
+func open_mods() -> void:
+	if not _menus.has(SKModsPanel.MENU_KEY):
+		var panel := SKModsPanel.new()
+		panel.service = self
+		register_menu(SKModsPanel.MENU_KEY, panel)
+		panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	open_menu(SKModsPanel.MENU_KEY)
 
 
 ## Open a menu by name. Pushes it onto the stack and pauses the game.
@@ -156,6 +175,11 @@ func is_menu_open() -> bool:
 	return not _menu_stack.is_empty()
 
 
+## Whether the named menu is the one currently receiving input.
+func is_top_menu(menu_name:StringName) -> bool:
+	return not _menu_stack.is_empty() and _menu_stack.back() == _menus.get(menu_name)
+
+
 ## Show the HUD.
 func show_hud() -> void:
 	if _hud:
@@ -194,3 +218,8 @@ func _exit_menu_mode() -> void:
 	if not _was_paused_before_menu:
 		GameInfo.unpause_game()
 	Input.mouse_mode = _mouse_mode_before_menu
+
+
+func _exit_tree() -> void:
+	if not _menu_stack.is_empty() and is_instance_valid(GameInfo):
+		_exit_menu_mode()

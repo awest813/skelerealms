@@ -220,3 +220,20 @@ line-of-sight, navigation and tactics still belong in the consuming AI modules.
 | `block_hit(hitbox)` | A blocked hit landed — attacker recoil / sound. |
 | `parry_landed(hitbox)` | A parried hit — attacker stagger / feedback. |
 | `invincibility_changed(active)` | I-frame window opened/closed. |
+
+## Actor presentation
+
+Attach `SKActorPresentation` and `VitalsComponent` to the same entity. Set
+the idle and death clip names, whether the actor starts active, and whether
+a defeated actor stays visible. When a puppet spawns, call
+`bind_puppet(puppet, animation_player, live_collision_objects)` with the
+body and hurtboxes that should work only while the actor is alive and
+active. A streamed scene can do this from `PuppetSpawnerComponent.spawned_puppet`.
+
+Use `set_active(true)` to wake an actor and `play_clip()` for live animation
+changes such as a hit reaction. On death, the component disables the
+bound collision layers and masks while the death clip plays. Saving
+records activation on the entity. On load or when the puppet is replaced,
+a live actor resumes its idle clip, a dormant actor stays hidden, and
+a visible corpse is posed at the end of its death clip. Transient attacks
+and emergence effects are rebuilt by the game.
