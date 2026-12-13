@@ -99,9 +99,9 @@ func get_total_duration() -> float:
 func can_afford(vitals:VitalsComponent) -> bool:
 	if vitals == null or not validate().is_empty():
 		return false
-	if stamina_cost > 0.0 and vitals.vitals.get("moxie", 0.0) < stamina_cost:
+	if stamina_cost > 0.0 and vitals.vitals.get("moxie", 0.0) < effective_stamina_cost(vitals):
 		return false
-	if mana_cost > 0.0 and vitals.vitals.get("will", 0.0) < mana_cost:
+	if mana_cost > 0.0 and vitals.vitals.get("will", 0.0) < effective_mana_cost(vitals):
 		return false
 	return true
 
@@ -111,9 +111,25 @@ func pay_cost(vitals:VitalsComponent) -> void:
 	if vitals == null or not validate().is_empty():
 		return
 	if stamina_cost > 0.0:
-		vitals.change_moxie(-stamina_cost)
+		vitals.change_moxie(-effective_stamina_cost(vitals))
 	if mana_cost > 0.0:
-		vitals.change_will(-mana_cost)
+		vitals.change_will(-effective_mana_cost(vitals))
+
+
+## Stamina cost after the payer's [code]stamina_cost[/code] perk multiplier.
+func effective_stamina_cost(vitals:VitalsComponent) -> float:
+	return stamina_cost * _cost_multiplier(vitals, &"stamina_cost")
+
+
+## Mana cost after the payer's [code]mana_cost[/code] perk multiplier.
+func effective_mana_cost(vitals:VitalsComponent) -> float:
+	return mana_cost * _cost_multiplier(vitals, &"mana_cost")
+
+
+func _cost_multiplier(vitals:VitalsComponent, stat:StringName) -> float:
+	if vitals == null or not is_instance_valid(vitals.parent_entity):
+		return 1.0
+	return PerkSystem.multiplier(vitals.parent_entity, stat)
 
 
 ## Authoring/runtime validation. Invalid costs or timings must never grant

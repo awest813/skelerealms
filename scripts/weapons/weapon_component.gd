@@ -256,13 +256,30 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 ## shape of [member last_shot] and of the context
 ## [method WeaponController.resolve_shot_rays] consumes.
 func describe_shot(definition: WeaponDefinition, action: CombatAction, damage_scale: float) -> Dictionary:
+	# Perk stats: "weapon_spread" scales hip and ADS spread, "weapon_recoil"
+	# scales recoil (0.8 = 20% tighter).
+	var spread_mult := 1.0
+	var recoil_mult := 1.0
+	if is_instance_valid(parent_entity):
+		spread_mult = PerkSystem.multiplier(parent_entity, &"weapon_spread")
+		recoil_mult = PerkSystem.multiplier(parent_entity, &"weapon_recoil")
 	return {"action": action, "weapon_id": definition.id, "damage_scale": damage_scale,
-		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
+		"spread": definition.spread * spread_mult, "ads_spread": definition.ads_spread * spread_mult,
+		"recoil": definition.recoil * recoil_mult,
 		"pellets": maxi(definition.pellets_per_shot, 1),
 		"falloff_start": definition.falloff_start, "falloff_end": definition.falloff_end,
 		"falloff_min": definition.falloff_min_multiplier,
 		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
 		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}
+
+
+## Reload duration for [param definition] after the owner's
+## [code]reload_speed[/code] perk multiplier (2.0 = twice as fast).
+func get_reload_time(definition: WeaponDefinition) -> float:
+	if definition == null:
+		return 0.0
+	var speed := PerkSystem.multiplier(parent_entity, &"reload_speed") if is_instance_valid(parent_entity) else 1.0
+	return definition.reload_time / maxf(speed, 0.05)
 
 
 ## Seconds until the shot interval allows the next shot (0 when ready).
@@ -348,7 +365,7 @@ func start_reload() -> bool:
 	if get_reserve_ammo() <= 0:
 		return false
 	_state = WeaponState.RELOADING
-	_reload_timer = equipped.reload_time
+	_reload_timer = get_reload_time(equipped)
 	reload_started.emit()
 	return true
 

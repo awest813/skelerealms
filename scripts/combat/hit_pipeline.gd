@@ -54,6 +54,9 @@ static func resolve_hit(
 	if not is_equal_approx(damage_scale, 1.0):
 		for key in packet.damage_effects:
 			packet.damage_effects[key] *= damage_scale
+	# Perk/feat damage modifiers (attacker's "damage_dealt*" and the
+	# target's "damage_taken*" stats).
+	PerkSystem.modify_damage(packet, _loaded_entity(offender_name), target_entity, action)
 
 	# Block check — blocked hits still deal reduced damage and poise damage.
 	var is_blocked := combatant != null and combatant.blocking
@@ -208,7 +211,17 @@ static func resolve_collision(collider:Object, action:CombatAction, offender_nam
 		if not is_equal_approx(damage_scale, 1.0):
 			for key in packet.damage_effects:
 				packet.damage_effects[key] *= damage_scale
+		PerkSystem.modify_damage(packet, _loaded_entity(offender_name), null, action)
 		collider.damage(packet)
 		return HitResult.LANDED
 
 	return HitResult.MISSED
+
+
+## A loaded entity by ref id, or null. Cache-only: a hit never streams an
+## attacker in from the save or disk just to read its perks.
+static func _loaded_entity(ref:String) -> SKEntity:
+	if ref.is_empty() or SKEntityManager.instance == null:
+		return null
+	var e:Variant = SKEntityManager.instance.entities.get(StringName(ref))
+	return e as SKEntity if is_instance_valid(e) else null

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Perks, skills and feats
+
+- Perks have ranks. `max_rank` stacks effects and `level_per_rank` raises the
+  level needed for each rank.
+- Added feats and traits. Perks now come in three kinds: perks are bought with
+  perk points; feats with feat points (`PerkComponent.feat_point_interval`, or
+  awarded by the game); traits are never bought, only granted free.
+- New requirements and grouping: `required_attributes`, mutually exclusive
+  `excludes` (checked both ways), `cost`, and `tree` for UI grouping.
+- New effects:
+  - `stat_add` / `stat_mult` modify named stats.
+  - `skill_bonus` raises effective skills.
+  - `ability` grants an active ability with a cooldown and a vital cost
+    (`can_use_ability`, `use_ability`, `ability_used`; cooldowns are saved).
+- Combat and weapons read perk stats: outgoing and incoming damage in
+  `HitPipeline` (by damage type, melee/ranged and action tag), reload speed,
+  weapon spread and recoil, and stamina/mana costs of combat actions.
+- `PerkSystem.revoke` reverses a rank and refunds it; it is refused while
+  another perk depends on it. `respec` refunds every bought rank and keeps
+  free grants. `grant_free` handles traits, origins and rewards.
+- Skills:
+  - New `get_skill` and `get_effective_skill`.
+  - `skill_cap` (default 100).
+  - `character_xp_per_skill_level` feeds character XP from skill level-ups.
+  - Fixed: loading a JSON save could leave float skill levels and fail on the
+    typed XP ledger.
+- Dialogue skill checks now read the player's effective skill (previously
+  always 0).
+- Origins grant starting perks through `grant_free`, so exclusions apply,
+  ranks are tracked and respec keeps them.
+- `PerkSystem.validate_perk` also checks ranks, costs, contradictions, stats,
+  skills and abilities.
+
 ### Faction support
 
 - Dead Signal now plays its factions. Raiders and the Wardens are covens, and

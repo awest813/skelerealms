@@ -100,9 +100,15 @@ func get_inventory_count(item_id: StringName) -> int:
 	return 0
 
 
-## Get a skill level by ID. Override to hook into your skills system.
+## Get the player's skill level by ID, including perk skill bonuses.
+## Returns 0 without a player or a [SkillsComponent]. Override to read a
+## different skills system.
 func get_skill_level(skill_id: StringName) -> int:
-	return 0
+	var player: SKEntity = find_player()
+	if player == null:
+		return 0
+	var skills := player.get_component("SkillsComponent") as SkillsComponent
+	return skills.get_effective_skill(skill_id) if skills else 0
 
 
 ## Get an NPC's disposition toward the player (-100..100) by speaker name.

@@ -12,6 +12,11 @@ extends SKEntityComponent
 	set(val):
 		skills = val
 		dirty = true
+## Highest level a skill can reach through XP (0 = uncapped).
+@export var skill_cap:int = 100
+## Character XP awarded each time a skill levels up (Bethesda-style
+## "skills raise the character"). 0 keeps the two tracks independent.
+@export var character_xp_per_skill_level:int = 0
 ## Character level of this character
 var level:int = 0
 ## Used to determine how to save levels.
@@ -38,16 +43,41 @@ func save() -> Dictionary:
 
 
 func load_data(data:Dictionary) -> void:
-	skills.assign(data.get("skills", skills))
+	# JSON saves deliver numbers as floats; keep skills and XP integral so
+	# level comparisons, "+= 1" and typed ledgers behave after a load.
+	var saved_skills:Variant = data.get("skills", null)
+	if saved_skills is Dictionary:
+		var loaded := {}
+		for k in saved_skills:
+			loaded[StringName(str(k))] = int(saved_skills[k])
+		skills = loaded
 	var l = data.get("level", -1)
 	if l is float:
 		l = int(l)
 	if l >= 0:
 		level = l
 		_manually_set_level = true
-	skill_xp.assign(data.get("skill_xp", skill_xp))
-	character_xp = int(data.get("character_xp", character_xp))
+	var saved_xp:Variant = data.get("skill_xp", null)
+	if saved_xp is Dictionary:
+		skill_xp.clear()
+		for k in saved_xp:
+			skill_xp[StringName(str(k))] = maxi(int(saved_xp[k]), 0)
+	character_xp = maxi(int(data.get("character_xp", character_xp)), 0)
 	dirty = false
+
+
+## Base level of a skill (0 when unknown).
+func get_skill(skill:StringName) -> int:
+	return int(skills.get(skill, 0))
+
+
+## Skill level including perk bonuses ([code]skill_bonus[/code] effects).
+## Use for skill checks; requirements use the base level.
+func get_effective_skill(skill:StringName) -> int:
+	var base := get_skill(skill)
+	if parent_entity:
+		base += PerkSystem.skill_bonus(parent_entity, skill)
+	return base
 
 
 func gather_debug_info() -> String:
@@ -71,12 +101,17 @@ func add_skill_xp(skill:StringName, amount:int) -> void:
 	skill_xp[skill] = int(skill_xp.get(skill, 0)) + gain
 	if SkeleRealmsGlobal.config == null:
 		return
-	var target:int = SkeleRealmsGlobal.config.compute_skill(skills[skill])
+	var target:int = SkeleRealmsGlobal.config.compute_skill(int(skills[skill]))
 	while target > 0 and skill_xp[skill] >= target:
+		if skill_cap > 0 and int(skills[skill]) >= skill_cap:
+			skill_xp[skill] = 0 # capped skills bank nothing
+			return
 		skill_xp[skill] -= target
-		skills[skill] += 1
+		skills[skill] = int(skills[skill]) + 1
 		skill_levelled_up.emit(skill, skills[skill])
-		target = SkeleRealmsGlobal.config.compute_skill(skills[skill])
+		if character_xp_per_skill_level > 0:
+			add_character_xp(character_xp_per_skill_level)
+		target = SkeleRealmsGlobal.config.compute_skill(int(skills[skill]))
 
 
 func add_character_xp(amount:int) -> void:

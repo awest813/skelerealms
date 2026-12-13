@@ -49,7 +49,14 @@ func apply_to(entity: SKEntity) -> bool:
 	if perks == null:
 		return true
 	for pid in starting_perks:
-		if not (perks.granted as Array).has(pid):
-			(perks.granted as Array).append(pid)
-			PerkSystem.apply_effects(entity, pid)
+		if perks.rank_of(pid) > 0:
+			continue
+		if PerkSystem.has_perk(pid):
+			# Free grant: respects exclusions, never spends points, and is
+			# kept by respec.
+			if not PerkSystem.grant_free(entity, pid):
+				push_warning("Origin %s: starting perk %s could not be granted." % [id, pid])
+		else:
+			# Unregistered ids are kept as plain markers (legacy behaviour).
+			perks.granted.append(pid)
 	return true

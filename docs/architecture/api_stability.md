@@ -174,6 +174,17 @@ pin the plugin version you developed against.
     `has_ammo`, `transfer_ammo_to`, `ammo_changed`.
   - `LootDropComponent` — `loot_dropped`, `drop_loot`, `was_dropped`, and its saved
     dropped flag.
+- **Progression (perks/skills/feats)**
+  - `Perk` fields (`kind`, `cost`, `max_rank`, `level_per_rank`,
+    `required_attributes`, `excludes`, `tree`) and `PerkEffect` types
+    (`stat_add`, `stat_mult`, `skill_bonus`, `ability`).
+  - `PerkSystem` `grant_free`, `revoke`, `respec`, `dependents`, `get_rank`,
+    `get_perks`, `get_stat`, `multiplier`, `damage_multiplier`,
+    `modify_damage`, ability methods and the `perk_revoked` / `ability_used`
+    signals. Framework stat names may still grow.
+  - `PerkComponent` ranks, payments, feat points and cooldowns;
+    `SkillsComponent.get_skill`, `get_effective_skill`, `skill_cap`,
+    `character_xp_per_skill_level`.
 - `ModManifest` / `ModLoader`
   - `ModLoader.load_mod(manifest)`
   - `ModManifest` fields (`covens`, `quests`, `dialogues`,
