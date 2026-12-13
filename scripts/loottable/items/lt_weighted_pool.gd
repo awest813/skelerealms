@@ -45,7 +45,7 @@ func _pick_weighted(pool: Array[SKLTWeightedItem]) -> SKLTWeightedItem:
 	for item: SKLTWeightedItem in pool:
 		total += item.weight
 
-	var roll: float = randf() * total
+	var roll: float = SKLootTable.roll() * total
 	var accum: float = 0.0
 	for item: SKLTWeightedItem in pool:
 		accum += item.weight

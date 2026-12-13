@@ -42,16 +42,52 @@ extends Resource
 ## Optional: gameplay tags for filtering in the UI (e.g. &"weapon", &"armor").
 @export var tags: Array[StringName] = []
 
+## Produce the output as a quantity stack ([method InventoryComponent.add_stack])
+## instead of item entities: arrows, potions, ingots. The output needs no
+## entity template.
+@export var output_as_stack: bool = false
+## Form ids the crafter must hold (as an item or stack) but does not use up:
+## hammers, alembics, sewing kits.
+@export var required_tools: Array[StringName] = []
+## Perk the crafter must hold. Empty = none.
+@export var required_perk: StringName = &""
+## Money spent per craft, in [member currency].
+@export var money_cost: int = 0
+@export var currency: StringName = &"gold"
+## Skill XP awarded per craft (to [member xp_skill], else
+## [member required_skill]).
+@export var skill_xp: int = 0
+## Skill that receives [member skill_xp]. Empty uses [member required_skill].
+@export var xp_skill: StringName = &""
 
-## Return true if [param inventory] contains all required ingredients.
+
+## Return true if [param inventory] contains all required ingredients,
+## tools and money.
 func can_craft(inventory: InventoryComponent) -> bool:
+	return max_craftable(inventory) > 0
+
+
+## How many times the recipe can be made from [param inventory] (materials,
+## tools and money only; skills and perks are checked by the station).
+func max_craftable(inventory: InventoryComponent) -> int:
 	if inventory == null or not validate().is_empty():
-		return false
+		return 0
+	for tool_id in required_tools:
+		if inventory.count_stack(tool_id) <= 0 and inventory.get_spendable_items_of_form(tool_id).is_empty() \
+				and inventory.get_items_of_form(str(tool_id)).is_empty():
+			return 0
+	var best := 1 << 30
 	for item_id: StringName in ingredients:
-		var required_count: int = ingredients[item_id]
-		if not _has_enough(inventory, item_id, required_count):
-			return false
-	return true
+		var have := inventory.count_stack(item_id) + inventory.get_spendable_items_of_form(item_id).size()
+		best = mini(best, have / maxi(int(ingredients[item_id]), 1))
+	if money_cost > 0:
+		best = mini(best, int(inventory.currencies.get(currency, 0)) / money_cost)
+	return best if best < (1 << 30) else 1 << 16
+
+
+## The skill that earns [member skill_xp].
+func xp_target_skill() -> StringName:
+	return xp_skill if xp_skill != &"" else required_skill
 
 
 ## Reject malformed recipes before any ingredients or outputs are changed.
@@ -60,6 +96,12 @@ func validate() -> Array[String]:
 	if id == &"": issues.append("missing_id")
 	if output_item == &"" or output_count <= 0: issues.append("invalid_output")
 	if required_skill_level < 0: issues.append("negative_skill_level")
+	if money_cost < 0: issues.append("negative_money_cost")
+	if money_cost > 0 and currency == &"": issues.append("missing_currency")
+	if skill_xp < 0: issues.append("negative_skill_xp")
+	for tool_id in required_tools:
+		if tool_id == &"": issues.append("invalid_tool")
+		elif ingredients.has(tool_id): issues.append("tool_is_ingredient")
 	for form_id:StringName in ingredients:
 		if form_id == &"" or ingredients[form_id] <= 0: issues.append("invalid_ingredient")
 	return issues
@@ -90,6 +132,11 @@ func describe_missing(inventory: InventoryComponent) -> String:
 		var required_count: int = ingredients[item_id]
 		if not _has_enough(inventory, item_id, required_count):
 			missing.append("%s ×%d" % [item_id, required_count])
+	for tool_id in required_tools:
+		if inventory.count_stack(tool_id) <= 0 and inventory.get_items_of_form(str(tool_id)).is_empty():
+			missing.append("%s (tool)" % tool_id)
+	if money_cost > 0 and int(inventory.currencies.get(currency, 0)) < money_cost:
+		missing.append("%d %s" % [money_cost, currency])
 	return ", ".join(missing)
 
 

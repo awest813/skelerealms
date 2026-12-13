@@ -110,3 +110,32 @@ reject negative amounts and overdrafts.
 `save()` stores items, currencies, ammo and stacks. `load_data` accepts JSON
 floats for every count and skips invalid entries. Item weights are cached
 per ref and re-read lazily after a load.
+
+## Crafting
+
+An `SKCraftingStation` node holds `SKRecipe` resources:
+
+| Recipe field | Description |
+|---|---|
+| `ingredients` | Form id → count. Stacked units are spent first, then unequipped items, then equipped ones; never quest items. |
+| `output_item`, `output_count` | What is made. Item outputs need an entity template. |
+| `output_as_stack` | Make the output as a quantity stack (arrows, potions); no template needed. |
+| `required_tools` | Forms that must be held (item or stack) but are not used up. |
+| `required_skill`, `required_skill_level` | Checked against the effective skill (perk bonuses count). |
+| `required_perk` | A perk the crafter must hold. |
+| `money_cost`, `currency` | Paid per craft. |
+| `skill_xp`, `xp_skill` | Skill XP per craft (`xp_skill` defaults to `required_skill`). |
+
+```gdscript
+station.check_recipe(recipe, player)     # &"" or a reason for the UI
+station.max_craftable(&"potion", player) # how many can be made now
+station.craft(&"potion", player)         # transactional: failures roll back
+station.craft_many(&"potion", player, 5) # stops at the first failure
+station.get_available_recipes(player)
+```
+
+`craft_failed(recipe, reason, crafter)` reasons: `no_inventory`,
+`invalid_output`, `skill_too_low`, `missing_perk`, `missing_tools`,
+`missing_ingredients`, `insufficient_funds`, `no_entity_manager`,
+`unknown_output`, `inventory_full`, `output_failed`. A failed craft never loses
+materials or money.

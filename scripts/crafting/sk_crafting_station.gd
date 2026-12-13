@@ -34,80 +34,100 @@ signal craft_succeeded(recipe: SKRecipe, crafter: SKEntity)
 signal craft_failed(recipe: SKRecipe, reason: StringName, crafter: SKEntity)
 
 
+## Why [param crafter] cannot make [param recipe] right now, or &"" when
+## it can. Reasons: no_inventory, invalid_output, skill_too_low,
+## missing_perk, missing_tools, missing_ingredients, insufficient_funds,
+## no_entity_manager, unknown_output.
+func check_recipe(recipe: SKRecipe, crafter: SKEntity) -> StringName:
+	if recipe == null or crafter == null:
+		return &"unknown_recipe"
+	var inventory := crafter.get_node_or_null(^"InventoryComponent") as InventoryComponent
+	if not inventory:
+		return &"no_inventory"
+	if recipe.output_item == &"" or recipe.output_count <= 0 or not recipe.validate().is_empty():
+		return &"invalid_output"
+	var skill_component := crafter.get_node_or_null("SkillsComponent") as SKEntityComponent
+	if skill_component == null:
+		skill_component = crafter.get_node_or_null("AttributesComponent") as SKEntityComponent
+	if recipe.required_skill != &"" and not recipe.meets_skill_requirement(skill_component):
+		return &"skill_too_low"
+	if recipe.required_perk != &"" and not PerkSystem.entity_has_perk(crafter, recipe.required_perk):
+		return &"missing_perk"
+	for tool_id in recipe.required_tools:
+		if inventory.count_stack(tool_id) <= 0 and inventory.get_items_of_form(str(tool_id)).is_empty():
+			return &"missing_tools"
+	for form_id: StringName in recipe.ingredients:
+		if inventory.count_stack(form_id) + inventory.get_spendable_items_of_form(form_id).size() < int(recipe.ingredients[form_id]):
+			return &"missing_ingredients"
+	if recipe.money_cost > 0 and int(inventory.currencies.get(recipe.currency, 0)) < recipe.money_cost:
+		return &"insufficient_funds"
+	if not recipe.output_as_stack:
+		if not SKEntityManager.instance:
+			return &"no_entity_manager"
+		if SKEntityManager.instance.get_disk_data_for_entity(recipe.output_item).is_empty():
+			return &"unknown_output"
+	return &""
+
+
 ## Attempt to craft [param recipe_id]. Returns [code]true[/code] on success.
 ## [param crafter] must have an [InventoryComponent].
 ## The craft is transactional: ingredients are only consumed after the output
 ## is validated, and any failure rolls back so materials are never lost.
+## Failures emit [signal craft_failed] with a reason from
+## [method check_recipe], or inventory_full / output_failed.
 func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 	var recipe := get_recipe(recipe_id)
 	if not recipe:
 		push_warning("SKCraftingStation: recipe '%s' not found." % recipe_id)
 		return false
-
-	var inventory := crafter.get_component("InventoryComponent") as InventoryComponent
-	if not inventory:
-		craft_failed.emit(recipe, &"no_inventory", crafter)
+	var reason := check_recipe(recipe, crafter)
+	if reason != &"":
+		craft_failed.emit(recipe, reason, crafter)
+		if reason != &"no_inventory":
+			_on_craft_fail(recipe, crafter)
 		return false
-
-	# Skill check
-	var skill_component := crafter.get_node_or_null("SkillsComponent") as SKEntityComponent
-	if skill_component == null:
-		skill_component = crafter.get_node_or_null("AttributesComponent") as SKEntityComponent
-	if recipe.required_skill != &"" and not recipe.meets_skill_requirement(skill_component):
-		craft_failed.emit(recipe, &"skill_too_low", crafter)
-		_on_craft_fail(recipe, crafter)
-		return false
-
-	# Ingredient check
-	if not recipe.can_craft(inventory):
-		craft_failed.emit(recipe, &"missing_ingredients", crafter)
-		_on_craft_fail(recipe, crafter)
-		return false
-
-	# Validate the output BEFORE consuming anything.
-	if not SKEntityManager.instance:
-		craft_failed.emit(recipe, &"no_entity_manager", crafter)
-		_on_craft_fail(recipe, crafter)
-		return false
-	if recipe.output_item == &"" or recipe.output_count <= 0:
-		craft_failed.emit(recipe, &"invalid_output", crafter)
-		_on_craft_fail(recipe, crafter)
-		return false
-	if SKEntityManager.instance.get_disk_data_for_entity(recipe.output_item).is_empty():
-		craft_failed.emit(recipe, &"unknown_output", crafter)
-		_on_craft_fail(recipe, crafter)
-		return false
+	var inventory := crafter.get_node_or_null(^"InventoryComponent") as InventoryComponent
 
 	# Consume ingredients, remembering what was taken so we can roll back.
 	var consumed := _consume_ingredients(recipe, inventory)
 	if not _consumed_all(recipe, consumed, inventory):
 		_rollback_consumed(consumed, inventory)
-		craft_failed.emit(recipe, &"missing_ingredients", crafter)
-		_on_craft_fail(recipe, crafter)
+		_fail(recipe, &"missing_ingredients", crafter)
 		return false
 
-	# Spawn output items and add to crafter's inventory.
+	# Deliver the output.
 	var delivered: Array[StringName] = []
-	var ok := true
-	for i in recipe.output_count:
-		var new_id: StringName = SKEntityManager.instance.create_entity(recipe.output_item)
-		if new_id == &"":
-			ok = false
-			break
-		if not inventory.add_to_inventory(new_id):
-			SKEntityManager.instance.remove_entity(new_id)
-			ok = false
-			break
-		delivered.append(new_id)
+	var stacked := 0
+	var failure := &""
+	if recipe.output_as_stack:
+		stacked = inventory.add_stack(recipe.output_item, recipe.output_count)
+		if stacked < recipe.output_count:
+			failure = &"inventory_full"
+	else:
+		for i in recipe.output_count:
+			var new_id: StringName = SKEntityManager.instance.create_entity(recipe.output_item)
+			if new_id == &"":
+				failure = &"output_failed"
+				break
+			if not inventory.add_to_inventory(new_id):
+				var item := ItemComponent.get_item_component(new_id)
+				failure = &"inventory_full" if item and not inventory.can_carry_weight(item.weight) else &"output_failed"
+				SKEntityManager.instance.remove_entity(new_id)
+				break
+			delivered.append(new_id)
 
-	if not ok:
+	if failure == &"" and recipe.money_cost > 0 and not inventory.remove_money(recipe.money_cost, recipe.currency):
+		failure = &"insufficient_funds"
+
+	if failure != &"":
 		# Roll back: remove partial outputs and restore every ingredient.
+		if stacked > 0:
+			inventory.remove_stack(recipe.output_item, stacked)
 		for id in delivered:
 			inventory.remove_from_inventory(id)
 			SKEntityManager.instance.remove_entity(id)
 		_rollback_consumed(consumed, inventory)
-		craft_failed.emit(recipe, &"output_failed", crafter)
-		_on_craft_fail(recipe, crafter)
+		_fail(recipe, failure, crafter)
 		return false
 
 	# Consumed ingredients are gone, not merely detached. Leaving them in the
@@ -116,22 +136,47 @@ func craft(recipe_id: StringName, crafter: SKEntity) -> bool:
 		for ref_id in consumed.refs:
 			SKEntityManager.instance.remove_entity(StringName(ref_id))
 
+	# Practice makes perfect.
+	var xp_skill := recipe.xp_target_skill()
+	var skills := crafter.get_node_or_null(^"SkillsComponent") as SkillsComponent
+	if recipe.skill_xp > 0 and xp_skill != &"" and skills and skills.skills.has(xp_skill):
+		skills.add_skill_xp(xp_skill, recipe.skill_xp)
+
 	craft_succeeded.emit(recipe, crafter)
 	_on_craft_success(recipe, crafter)
 	return true
 
 
+## Craft [param recipe_id] up to [param times] times, stopping at the first
+## failure. Returns how many crafts succeeded.
+func craft_many(recipe_id: StringName, crafter: SKEntity, times: int) -> int:
+	var made := 0
+	for i in maxi(times, 0):
+		if not craft(recipe_id, crafter):
+			break
+		made += 1
+	return made
+
+
+## How many times [param crafter] could make [param recipe_id] now (0 when
+## a skill, perk or other requirement fails).
+func max_craftable(recipe_id: StringName, crafter: SKEntity) -> int:
+	var recipe := get_recipe(recipe_id)
+	if recipe == null or check_recipe(recipe, crafter) != &"":
+		return 0
+	return recipe.max_craftable(crafter.get_node_or_null(^"InventoryComponent") as InventoryComponent)
+
+
+func _fail(recipe: SKRecipe, reason: StringName, crafter: SKEntity) -> void:
+	craft_failed.emit(recipe, reason, crafter)
+	_on_craft_fail(recipe, crafter)
+
+
 ## Return all recipes the crafter can currently make.
 func get_available_recipes(crafter: SKEntity) -> Array[SKRecipe]:
-	var inventory := crafter.get_component("InventoryComponent") as InventoryComponent
-	var skill_component := crafter.get_node_or_null("SkillsComponent") as SKEntityComponent
-	if skill_component == null:
-		skill_component = crafter.get_node_or_null("AttributesComponent") as SKEntityComponent
 	var available: Array[SKRecipe] = []
 	for r in recipes:
-		if inventory and r.can_craft(inventory):
-			if r.required_skill != &"" and not r.meets_skill_requirement(skill_component):
-				continue
+		if check_recipe(r, crafter) == &"":
 			available.append(r)
 	return available
 

@@ -52,8 +52,9 @@ press F6. To run a data pack produced with the included Windows Data Pack preset
 - Crowbar: short-range damage and stamina cost; switching leaves rifle ammo intact.
 - Raiders: finite ammunition, reloads, physics movement, retreat at close range
   and real line-of-sight checks. Barricades stop their bullets and the player's.
-- Scavenging: caches award 16 rounds, one medkit, food, water and 10 scrap once. Raider packs
-  transfer 15 scrap and remaining reserve ammunition once.
+- Scavenging: caches award 16 rounds, one medkit, food, water and 10 scrap once. Raider bodies
+  are searchable containers (`LootDropComponent` in `KEEP_ON_BODY` mode): searching
+  one takes its 15 scrap and remaining reserve ammunition, once.
 - Radiation: leaking barrels, within four metres, add 9 RAD/second. At 35 RAD
   and above, exposure damages health even after leaving the zone until treated.
 - Survival: hunger and thirst decay by 0.4% and 0.6% per in-game minute. Food

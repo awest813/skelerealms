@@ -79,6 +79,11 @@ func _ready() -> void:
 		enemy.get_node("InventoryComponent").add_money(15, &"scrap")
 		enemy.get_node("InventoryComponent").add_ammo(&"rifle_round", 12)
 		enemy.get_node("WeaponComponent").equip_weapon(raider_rifle, true)
+		# Raider bodies are searchable containers: what they carry stays on
+		# the corpse until the player scavenges it.
+		var loot := LootDropComponent.new()
+		loot.mode = LootDropComponent.Mode.KEEP_ON_BODY
+		enemy.add_child(loot)
 		_join_coven(enemy, RAIDERS)
 		enemies.append(enemy)
 	warden = _actor("warden_ivo", CENTERS[0] + WARDEN_POS)
@@ -361,7 +366,7 @@ func _sync_markers() -> void:
 	if not crates[sector]: _marker(CENTERS[sector] + Vector3(-6, 0.6, 9), Color("cbb377"), "SUPPLY CACHE")
 	for i in range(sector * 2, sector * 2 + 2):
 		var enemy := enemies[i]
-		if enemy.get_node("VitalsComponent").is_dead and enemy.get_node("InventoryComponent").currencies.get(&"scrap", 0) > 0:
+		if (enemy.get_node("LootDropComponent") as LootDropComponent).is_lootable():
 			_marker(enemy.position + Vector3(0, 0.35, 0), Color("a67c4d"), "RAIDER PACK")
 	if sector == 0: _marker(CENTERS[0] + Vector3(0, 0.7, 12), Color("79cc88"), "EXTRACTION")
 	if sector == 0 and not warden.get_node("VitalsComponent").is_dead:
@@ -423,14 +428,10 @@ func interact() -> bool:
 		return true
 	for i in range(sector * 2, sector * 2 + 2):
 		var enemy := enemies[i]
-		var inventory := enemy.get_node("InventoryComponent") as InventoryComponent
-		if not enemy.get_node("VitalsComponent").is_dead or pos.distance_to(enemy.position) >= 3: continue
-		var amount:int = inventory.currencies.get(&"scrap", 0)
-		if amount <= 0: continue
-		if not inventory.transfer_money_to(_inventory(), amount, &"scrap"): return false
-		var rounds:int = inventory.remove_ammo(&"rifle_round", inventory.count_ammo(&"rifle_round"))
-		_inventory().add_ammo(&"rifle_round", rounds)
-		_message = "Scavenged %d scrap and %d reserve rounds." % [amount, rounds]
+		var loot := enemy.get_node("LootDropComponent") as LootDropComponent
+		if not loot.is_lootable() or pos.distance_to(enemy.position) >= 3: continue
+		var taken := loot.take_all(player.name)
+		_message = "Scavenged %d scrap and %d reserve rounds." % [int(taken.currencies.get(&"scrap", 0)), int(taken.ammo.get(&"rifle_round", 0))]
 		_sync_markers()
 		return true
 	if sector == 0 and not warden.get_node("VitalsComponent").is_dead \

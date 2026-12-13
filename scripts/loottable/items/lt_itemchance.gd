@@ -7,9 +7,13 @@ extends SKLootTableItem
 
 
 func resolve() -> SKLootTable.LootTableResult:
-	if item == null or chance <= 0.0:
+	if item == null or not SKLootTable.roll_chance(chance):
 		return SKLootTable.LootTableResult.new()
-	if randf() < chance:
-		return SKLootTable.LootTableResult.new([item], {})
-	else:
-		return SKLootTable.LootTableResult.new()
+	return SKLootTable.LootTableResult.new([item], {})
+
+
+func validate() -> Array[String]:
+	var issues:Array[String] = []
+	if item == null: issues.append("no item scene")
+	if not is_finite(chance) or chance <= 0.0: issues.append("chance never succeeds")
+	return issues

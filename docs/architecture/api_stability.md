@@ -174,6 +174,17 @@ pin the plugin version you developed against.
     `has_ammo`, `transfer_ammo_to`, `ammo_changed`.
   - `LootDropComponent` — `loot_dropped`, `drop_loot`, `was_dropped`, and its saved
     dropped flag.
+- **Loot and crafting**
+  - `LootDropComponent.mode`, `take_all_on_interact`, `search_verb`,
+    `is_lootable`, `is_empty`, `get_loot`, `take_item`, `take_all`,
+    `loot_requested`, `looted`, `emptied`.
+  - `SKLootTable.rng`, `validate`, `roll*` helpers; `SKLTStack`, `SKLTAmmo`;
+    result `stacks`/`ammo`; `InventoryComponent.add_loot`.
+  - `ChestComponent.restock`, `restocked`, `is_due_for_restock`,
+    `looted_at_minute`.
+  - `SKRecipe` `output_as_stack`, `required_tools`, `required_perk`,
+    `money_cost`, `currency`, `skill_xp`, `xp_skill`, `max_craftable`;
+    `SKCraftingStation.check_recipe`, `max_craftable`, `craft_many`.
 - **Inventory**
   - `InventoryComponent` stacks (`add_stack`, `remove_stack`, `count_stack`,
     `transfer_stack_to`, `stack_changed`), weight (`max_weight`,

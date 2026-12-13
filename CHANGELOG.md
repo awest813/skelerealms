@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### Loot, corpse looting and crafting
+
+- Corpse looting: `LootDropComponent.mode = KEEP_ON_BODY` turns a dead body
+  into a container.
+  - Rolled loot and carried gear stay on the body.
+  - New API: `is_lootable`, `get_loot`, `take_item`, `take_all` (respects the
+    looter's carry limit), plus signals `looted` and `emptied`.
+  - With an `InteractiveComponent`, a corpse shows "SEARCH". Interacting emits
+    `loot_requested`, or takes everything with `take_all_on_interact`.
+  - In the default drop mode, rolled money, stacks and ammo now stay on the
+    body for looting.
+- Loot tables:
+  - Fixed: entries are read at every roll, so tables built in code (or
+    entries added after `_ready`) roll. Previously they resolved to nothing.
+  - Fixed: `SKLTXOfItem` always returned the first X entries in order. It now
+    picks at random without repeats, and entries that roll nothing do not use
+    up a pick.
+  - Condition expressions can call `player_level()`, `player_skill()`,
+    `has_perk()`, `quest_status()`, `player()` and `roll()`. Non-bool results
+    are judged by truthiness rather than always true.
+  - New entries `SKLTStack` and `SKLTAmmo`; `SKLTCurrency` gains `chance`.
+    Results carry `stacks` and `ammo`.
+  - New: `SKLootTable.validate()`; seedable `SKLootTable.rng`; and
+    `InventoryComponent.add_loot(roll)` (refused spawned items are removed,
+    not orphaned).
+- Chests:
+  - Fixed: chests never restocked. The looted time was never recorded, and the
+    elapsed-time check ran backwards.
+  - Chests now record when something is taken, save that clock, and restock
+    after `reset_time_minutes` (never while in the scene). New `restock()` and
+    `restocked`.
+  - `owner_id` marks generated items as owned.
+- Crafting:
+  - Recipe outputs can be stacks (`output_as_stack`).
+  - New recipe requirements: `required_tools` (held but not consumed),
+    `required_perk` and `money_cost`.
+  - `skill_xp` trains the crafting skill.
+  - Station: `check_recipe()` returns the failure reason, plus
+    `max_craftable` and `craft_many`.
+  - A full inventory fails with `inventory_full` and rolls back materials and
+    money.
+- Dead Signal raider bodies use `KEEP_ON_BODY` corpse looting.
+
 ### Inventory
 
 - Fixed: chests and inventories that rolled a loot table hit a script error

@@ -325,23 +325,40 @@ func get_items_of_form(id:String) -> Array[StringName]:
 
 
 func on_generate() -> void:
-	if get_child_count() == 0:
-		return
-	var lt:SKLootTable = get_child(0) as SKLootTable
-	if not lt:
-		return
-	
-	var res: Dictionary = lt.resolve()
-	
-	for id:PackedScene in res.items:
-		if id == null or SKEntityManager.instance == null:
+	for child in get_children():
+		if child is SKLootTable:
+			add_loot((child as SKLootTable).resolve())
+			return
+
+
+## Put a resolved loot roll ([method SKLootTable.resolve]) into this
+## inventory: spawns item scenes, adds unique entities, money, stacks and
+## ammo. Spawned items this inventory refuses are removed again rather than
+## left orphaned. Returns the refs of the items added.
+func add_loot(res:Dictionary) -> Array[StringName]:
+	var added:Array[StringName] = []
+	var manager := SKEntityManager.instance
+	for scene in res.get(&"items", []):
+		if scene == null or manager == null:
 			continue
-		var e:SKEntity = SKEntityManager.instance.add_entity(id)
-		if e:
-			add_to_inventory(e.name)
-	for id:StringName in res.entities:
-		add_to_inventory(id)
-	merge_currencies(res.currencies)
+		var e:SKEntity = manager.add_entity(scene)
+		if e == null:
+			continue
+		if add_to_inventory(e.name):
+			added.append(StringName(e.name))
+		else:
+			manager.remove_entity(StringName(e.name))
+	for id in res.get(&"entities", []):
+		if StringName(id) != &"" and add_to_inventory(str(id)):
+			added.append(StringName(id))
+	merge_currencies(res.get(&"currencies", {}))
+	var stack_roll:Dictionary = res.get(&"stacks", {})
+	for form in stack_roll:
+		add_stack(StringName(str(form)), int(stack_roll[form]))
+	var ammo_roll:Dictionary = res.get(&"ammo", {})
+	for kind in ammo_roll:
+		add_ammo(StringName(str(kind)), int(ammo_roll[kind]))
+	return added
 
 
 ## Add every currency in [param amounts] (e.g. a loot table roll). Untyped
