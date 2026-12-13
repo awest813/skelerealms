@@ -16,8 +16,9 @@
 > you are on your own. No autoload in this framework is thread-safe.
 
 The engine itself offers `Thread`, `WorkerThreadPool`, and `Mutex` for the
-cases that need parallelism. The internal `SKSceneLoadTask` service uses
-`WorkerThreadPool` only for `ResourceLoader.load()`. Its main-thread factory
+cases that need parallelism. The internal `SKSceneLoadTask` service uses the
+engine's threaded resource loader (`ResourceLoader.load_threaded_request`), which
+also reports progress. Its main-thread factory
 coalesces path/UID aliases, keeps a strong registry until each job is joined, and
 publishes the resource only after task completion. It never instantiates scenes
 or reads NPC/entity state on workers. `SkeleRealmsGlobal` polls completed jobs and

@@ -91,5 +91,17 @@ func despawn() -> void:
 
 ## Set the puppet's position.
 func set_puppet_position(pos:Vector3) -> void:
-	if not puppet == null:
+	if is_instance_valid(puppet) and puppet is Node3D:
 		(puppet as Node3D).position = pos
+
+
+## Turn the puppet to face [param q]. Puppets that manage their own look
+## (a [code]set_look(yaw, pitch)[/code] method, like the FPS player puppet)
+## are turned through it so their camera state stays consistent.
+func set_puppet_rotation(q:Quaternion) -> void:
+	if not is_instance_valid(puppet) or not puppet is Node3D:
+		return
+	if puppet.has_method(&"set_look"):
+		puppet.call(&"set_look", q.get_euler().y, 0.0)
+	else:
+		(puppet as Node3D).quaternion = q.normalized()

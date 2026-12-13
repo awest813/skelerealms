@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### World and instance loading
+
+- World loads report real progress. `SKSceneLoadTask` now uses the engine's
+  threaded loader and gains `progress()` and `failed()`. `WorldLoader` emits
+  the new `load_progress_updated` signal (the misspelt
+  `load_scene_progess_updated` still fires). Before, progress jumped straight
+  from 0 to 100 %.
+- New `WorldLoader` API:
+  - Preloading: `preload_world`, `is_world_preloaded`, `release_preloads`
+    and `max_preloaded_worlds`. Doors can warm their destination with
+    `preload_destination`.
+  - Signals `world_unloading(world_id)` and `world_changed(previous, current)`.
+  - Queries `get_active_world()` and `is_world_active(id)`.
+- Fixed: a player teleport within the current world reloaded the whole
+  world. It now moves the player at once.
+- Fixed: players ignored a door's arrival rotation (only NPCs used it).
+  - `TeleportComponent.teleport` takes an optional facing.
+  - New `PuppetSpawnerComponent.set_puppet_rotation`, which turns FPS
+    puppets through `set_look`.
+  - New `PlayerComponent.arrived` signal.
+- `SKEntityManager`:
+  - Fixed: a scene whose root is not an `SKEntity` caused a script error
+    (in `add_entity`) or leaked a node (when loading from a save). It now
+    fails cleanly.
+  - `entities_path` falls back to `res://entities`.
+  - New `prefetch(ids)` / `clear_prefetch()` warm entity scenes in the
+    background.
+- `Door` now runs its base `_ready`, so it takes part in world-object
+  message broadcasting like other world objects.
+
 ### World Editor
 
 - New **World** bottom panel:

@@ -59,9 +59,41 @@ the tree. The resource job registry also joins abandoned requests during global
 shutdown. Workers load resources; all mounting, entity access and gameplay remain
 on the main thread. Avoid game/scene-tree side effects in resource constructors.
 
-`WorldLoader` uses the same job service for door-loaded worlds. Its progress
-signal reports completion; treat the preparation period as indeterminate rather
-than relying on intermediate percentages.
+## Door-loaded worlds
+
+`WorldLoader` uses the same job service for door-loaded worlds.
+
+- **Progress**: `load_progress_updated(percent)` reports real progress from
+  the engine's threaded loader. Loading covers 0–90 %; instancing the world
+  takes it to 100 %. The value never goes backwards. The old misspelt
+  `load_scene_progess_updated` still fires with the same values.
+- **Lifecycle**:
+  - `world_unloading(world_id)` fires while the old world is still in the
+    tree, so you can save or detach from it.
+  - `world_changed(previous, current)` fires once the new world is live.
+  - `get_active_world()` and `is_world_active(id)` query the current world.
+- **Preloading**: `preload_world(id)` starts loading a world in the
+  background so walking through a door later commits almost at once.
+  - Doors do this themselves with `preload_destination = true`.
+  - At most `max_preloaded_worlds` (2) stay warm; the oldest is dropped
+    first.
+  - `is_world_preloaded(id)` reports whether one is ready, and
+    `release_preloads()` frees them.
+- **Same-world travel**: a player teleport into the world already loaded (a
+  door within a building, a scripted warp) moves the player at once. It no
+  longer reloads the world.
+- **Arrival facing**:
+  - `TeleportComponent.teleport(world, position, facing)` takes an optional
+    facing, as a `Quaternion` or as Euler angles like `DoorInstance.rotation`.
+  - Doors pass their destination's rotation. Players now face the authored
+    way too; before, only NPCs did.
+  - Puppets with a `set_look(yaw, pitch)` method (the FPS player puppet) are
+    turned through it.
+  - `PlayerComponent.arrived(world, position)` fires when the player lands.
+
+`SKEntityManager.prefetch(ids)` warms entity scenes the same way. A later
+`get_entity` or `create_entity` for those ids then uses the loaded scene
+instead of reading from disk.
 
 ## Verify world
 

@@ -7,6 +7,11 @@ var _connected_puppet: Node3D
 var _travel_loader: WorldLoader
 var _arrival_world: String
 var _arrival_position: Vector3
+var _arrival_rotation: Variant = null
+
+## Emitted when the player arrives somewhere through [method teleport]:
+## after the destination world loaded, or at once within the same world.
+signal arrived(world: String, position: Vector3)
 
 ## Per-damage-type resistance modifiers. Keys are StringName damage types,
 ## values are multipliers (1.0 = full damage, 0.5 = half damage, 0.0 = immune).
@@ -83,16 +88,22 @@ func _process(_delta: float) -> void:
 
 
 ## Change world first; apply arrival only after a successful commit.
+## Travel within the current world is immediate; it never reloads the world.
 func teleport(world: String, pos: Vector3) -> void:
 	if GameInfo.is_loading:
 		return
+	var tc := parent_entity.get_node_or_null("TeleportComponent") as TeleportComponent
+	_arrival_rotation = tc.arrival_rotation if tc else null
+	_arrival_world = world
+	_arrival_position = pos
 	var loader := get_tree().root.find_child("WorldLoader", true, false) as WorldLoader
+	if loader and loader.is_world_active(world):
+		_finish_teleport()
+		return
 	if not loader:
 		push_error("PlayerComponent: no WorldLoader in the game tree.")
 		return
 	_travel_loader = loader
-	_arrival_world = world
-	_arrival_position = pos
 	loader.world_loading_ready.connect(_finish_teleport)
 	loader.world_loading_failed.connect(_cancel_teleport)
 	if not loader.load_world(world):
@@ -101,10 +112,15 @@ func teleport(world: String, pos: Vector3) -> void:
 func _finish_teleport() -> void:
 	parent_entity.world = _arrival_world
 	parent_entity.position = _arrival_position
+	if _arrival_rotation != null:
+		parent_entity.rotation = _arrival_rotation
 	var spawner := parent_entity.get_node_or_null("PuppetSpawnerComponent") as PuppetSpawnerComponent
 	if spawner:
 		spawner.set_puppet_position(_arrival_position)
+		if _arrival_rotation != null:
+			spawner.set_puppet_rotation(_arrival_rotation)
 	_disconnect_travel()
+	arrived.emit(_arrival_world, _arrival_position)
 
 func _cancel_teleport(_message: String) -> void:
 	_disconnect_travel()

@@ -12,6 +12,8 @@ var disk_assets: Dictionary[StringName, String] = {}
 ## Entities explicitly removed in this session; never resurrect them from a save.
 var removed_entities: Dictionary[StringName, bool] = {}
 var regex: RegEx
+## Scene loads started by [method prefetch], by entity id.
+var _prefetched: Dictionary = {}
 
 
 func _init() -> void:
@@ -26,7 +28,7 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	regex = RegEx.new()
 	regex.compile("([^\\/\n\\r]+)\\.t?scn")
-	_cache_entities(ProjectSettings.get_setting("skelerealms/entities_path"))
+	_cache_entities(str(ProjectSettings.get_setting("skelerealms/entities_path", "res://entities")))
 	SkeleRealmsGlobal.entity_manager_loaded.emit()
 
 
@@ -55,11 +57,11 @@ func get_entity(id: StringName) -> SKEntity:
 		if not disk_assets.has(asset_id):
 			push_error("Entity '%s' found in save but has no disk asset." % id)
 			return null
-		var scene := ResourceLoader.load(disk_assets[asset_id]) as PackedScene
+		var scene := _load_scene(disk_assets[asset_id])
 		if scene == null:
 			push_error("Entity '%s' save points at an invalid scene '%s'." % [id, disk_assets[asset_id]])
 			return null
-		var e := scene.instantiate() as SKEntity
+		var e := _instantiate_entity(scene)
 		if e == null:
 			push_error("Entity '%s' save scene did not instantiate an SKEntity." % id)
 			return null
@@ -72,7 +74,7 @@ func get_entity(id: StringName) -> SKEntity:
 		return e
 	# stage 3: check on disk
 	if disk_assets.has(id):
-		var e:SKEntity = add_entity(ResourceLoader.load(disk_assets[id]))
+		var e:SKEntity = add_entity(_load_scene(disk_assets[id]))
 		if e == null:
 			return null
 		if e.unique:
@@ -181,7 +183,7 @@ func add_entity(scene: PackedScene) -> SKEntity:
 	if scene == null:
 		push_error("add_entity: scene is null.")
 		return null
-	var e: SKEntity = scene.instantiate()
+	var e := _instantiate_entity(scene)
 	if not e:
 		push_error("add_entity: Scene at path '%s' did not produce a valid entity." % scene.resource_path)
 		return null
@@ -208,7 +210,7 @@ func create_entity(form_id: StringName) -> StringName:
 	if path.is_empty():
 		push_warning("create_entity: no disk asset registered for form '%s'." % form_id)
 		return &""
-	var scene := ResourceLoader.load(path) as PackedScene
+	var scene := _load_scene(path)
 	if not scene:
 		push_error("create_entity: failed to load scene '%s' for form '%s'." % [path, form_id])
 		return &""
@@ -218,3 +220,53 @@ func create_entity(form_id: StringName) -> StringName:
 	# A template saved without its form id must still count as the requested form.
 	e.form_id = form_id
 	return e.name
+
+
+## Start loading the scenes behind [param ids] (RefIDs or form ids) in the
+## background, so a later [method get_entity] / [method create_entity] does
+## not hitch on disk access - e.g. the occupants of a world being preloaded.
+## Unknown ids are skipped. Returns how many loads were started or already warm.
+func prefetch(ids: Array) -> int:
+	var started := 0
+	for raw in ids:
+		var id := StringName(str(raw))
+		if id == &"" or entities.has(id) or not disk_assets.has(id):
+			continue
+		var task := SKSceneLoadTask.request(disk_assets[id])
+		if task.failed():
+			continue
+		_prefetched[id] = task
+		started += 1
+	return started
+
+
+## Release scenes held by [method prefetch].
+func clear_prefetch() -> void:
+	_prefetched.clear()
+
+
+## A loaded entity scene: from a finished prefetch when available, otherwise
+## loaded now. Null when the path is not a scene.
+func _load_scene(path: String) -> PackedScene:
+	for id in _prefetched:
+		var task:SKSceneLoadTask = _prefetched[id]
+		if task.get_path() == SKSceneLoadTask.resolve_path(path):
+			_prefetched.erase(id)
+			task.wait()
+			if task.get_scene():
+				return task.get_scene()
+			break
+	return ResourceLoader.load(path) as PackedScene if ResourceLoader.exists(path) else null
+
+
+## Instantiate [param scene] as an entity; frees and returns null when the
+## scene's root is not an [SKEntity] (instead of a typed-assignment error).
+static func _instantiate_entity(scene: PackedScene) -> SKEntity:
+	if scene == null or not scene.can_instantiate():
+		return null
+	var node := scene.instantiate()
+	if node is SKEntity:
+		return node
+	if node:
+		node.free()
+	return null
