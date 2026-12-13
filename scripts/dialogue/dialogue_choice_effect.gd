@@ -1,17 +1,24 @@
 class_name DialogueChoiceEffect
 extends Resource
 ## An effect applied when a dialogue choice is selected.
-## Extend for custom effect types.
+## Unknown types are handed to [method DialogueContext.apply_custom_effect].
 
 
-## The effect type. Built-in: "set_flag", "faction_delta", "emit_event", "activate_quest", "consume_item", "give_item", "recruit_companion", "dismiss_companion".
+## The effect type. Built-in: "set_flag", "clear_flag", "set_value",
+## "add_value", "faction_delta", "emit_event", "activate_quest", "consume_item",
+## "give_item", "recruit_companion", "dismiss_companion".
+## [br]"consume_item" effects are applied first and all-or-nothing: if one
+## cannot be paid, earlier payments are refunded and the choice does not apply.
 @export var type: String = "set_flag"
 
-# ── Flag effect ──
-## Flag name to set (when type == "set_flag").
+# ── Flag / value effects ──
+## Flag / value key (when type is "set_flag", "clear_flag", "set_value" or
+## "add_value").
 @export var flag: String
 ## Value to set (when type == "set_flag").
 @export var flag_value: bool = true
+## Number to store ("set_value") or add ("add_value"; negative subtracts).
+@export var value: float = 0.0
 
 # ── Faction effect ──
 ## Coven/faction ID (when type == "faction_delta").

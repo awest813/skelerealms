@@ -30,6 +30,9 @@ var world_time:Dictionary[StringName, int] = {
 ## Continuity flags are values that can be set that allow for dialogue and the world to match up with that the player has done.
 ## for example, dialogue could set [code]met_alice:true[/code] if the Player meets the character Alice. Then, if the player meets Alice elsewhere, Alice can read this value and respond as though she as a character already knows the player.
 var continuity_flags:Dictionary[String, Variant] = {}
+## Emitted by [method set_continuity_flag] / [method clear_continuity_flag]
+## when a flag's value actually changes. [param value] is null when cleared.
+signal continuity_flag_changed(flag:String, value:Variant)
 var minute:int:
 	get:
 		return world_time[&"minute"]
@@ -195,6 +198,30 @@ func _on_timer_complete() -> void:
 		world_time[&"month"] = 0
 		world_time[&"year"] += 1
 		year_incremented.emit()
+
+
+## Read a continuity flag, or [param default] when it is unset.
+func get_continuity_flag(flag:String, default:Variant = null) -> Variant:
+	return continuity_flags.get(flag, default)
+
+
+## Set a continuity flag (bool, number or string). Setting null clears it.
+## Emits [signal continuity_flag_changed] when the stored value changes.
+func set_continuity_flag(flag:String, value:Variant) -> void:
+	if value == null:
+		clear_continuity_flag(flag)
+		return
+	var had := continuity_flags.has(flag)
+	var old:Variant = continuity_flags.get(flag)
+	continuity_flags[flag] = value
+	if not had or typeof(old) != typeof(value) or old != value:
+		continuity_flag_changed.emit(flag, value)
+
+
+## Remove a continuity flag. Emits [signal continuity_flag_changed] with null.
+func clear_continuity_flag(flag:String) -> void:
+	if continuity_flags.erase(flag):
+		continuity_flag_changed.emit(flag, null)
 
 
 func save() -> Dictionary:

@@ -15,6 +15,11 @@ extends Resource
 @export var conditions: Array[DialogueChoiceCondition] = []
 ## Effects to apply when this choice is selected.
 @export var effects: Array[DialogueChoiceEffect] = []
+## The choice can be taken once per playthrough. Taking it (or attempting its
+## persuasion roll, pass or fail) records a continuity flag and hides it.
+@export var once: bool = false
+## Hide the choice while its conditions fail instead of showing it disabled.
+@export var hide_when_unavailable: bool = false
 ## Persuasion attempt: skill id rolled on selection (e.g. &"speechcraft").
 ## Empty means no attempt — the choice applies normally.
 @export var attempt_skill: StringName

@@ -7,6 +7,14 @@ extends RefCounted
 ## [DialogueContext] — no session or tree state involved.
 
 
+## Condition types the engine evaluates itself. Anything else is delegated to
+## [method DialogueContext.evaluate_custom_condition].
+const BUILT_IN_TYPES:Array[String] = ["flag", "flag_set", "value_compare", "any_of", "faction_min",
+	"quest_status", "has_item", "skill_min", "companion_recruited", "companion_affinity_min"]
+## Nesting limit for "any_of" groups (guards against self-referencing resources).
+const MAX_DEPTH := 8
+
+
 ## True when every condition in the list passes (vacuously true when empty).
 static func passes_all(conditions: Array[DialogueChoiceCondition], context: DialogueContext) -> bool:
 	return first_failure(conditions, context) == null
@@ -20,11 +28,29 @@ static func first_failure(conditions: Array[DialogueChoiceCondition], context: D
 	return null
 
 
-## Evaluate one condition against game state.
-static func passes(condition: DialogueChoiceCondition, context: DialogueContext) -> bool:
+## Evaluate one condition against game state, honouring [member DialogueChoiceCondition.negate].
+static func passes(condition: DialogueChoiceCondition, context: DialogueContext, depth: int = 0) -> bool:
+	if condition == null:
+		return true
+	if depth > MAX_DEPTH:
+		push_warning("DialogueConditions: any_of nested deeper than %d." % MAX_DEPTH)
+		return false
+	return _evaluate(condition, context, depth) != condition.negate
+
+
+static func _evaluate(condition: DialogueChoiceCondition, context: DialogueContext, depth: int) -> bool:
 	match condition.type:
 		"flag":
 			return context.get_flag(condition.flag) == condition.flag_equals
+		"flag_set":
+			return context.has_value(condition.flag)
+		"value_compare":
+			return ContinuityFlags.compare(context.get_value(condition.flag), condition.compare_op, condition.compare_value)
+		"any_of":
+			for sub: Resource in condition.any_of:
+				if sub is DialogueChoiceCondition and passes(sub as DialogueChoiceCondition, context, depth + 1):
+					return true
+			return false
 		"faction_min":
 			return context.get_faction_reputation(condition.faction_id) >= condition.min_value
 		"quest_status":
@@ -38,5 +64,4 @@ static func passes(condition: DialogueChoiceCondition, context: DialogueContext)
 		"companion_affinity_min":
 			return CompanionSystem.get_affinity(condition.companion_id) >= condition.min_value
 		_:
-			push_warning("DialogueConditions: Unknown condition type '%s'." % condition.type)
-			return false
+			return context.evaluate_custom_condition(condition)

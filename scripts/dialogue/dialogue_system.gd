@@ -23,6 +23,16 @@ var scenes: Dictionary = {}
 ## of present actor refs. Defaults to everyone present; games override
 ## with entity/proximity queries.
 var scene_participant_provider: Callable = func(participants: Array) -> Array: return participants
+## Builds the [DialogueContext] used when a caller passes none, including
+## sessions and scenes restored from a save. Games with a custom context
+## (inventory, skills, dispositions) set this once so loading a save mid-
+## conversation keeps the same rules. Signature: () -> DialogueContext.
+var context_factory: Callable = func() -> DialogueContext: return DialogueContext.new()
+
+
+func _make_context() -> DialogueContext:
+	var context: DialogueContext = context_factory.call() if context_factory.is_valid() else null
+	return context if context else DialogueContext.new()
 
 
 func _ready() -> void:
@@ -61,7 +71,7 @@ func start_dialogue(dialogue_id: StringName, context: DialogueContext = null) ->
 		dialogue_ended.emit(active_session.get_dialogue_id())
 		active_session = null
 	if not context:
-		context = DialogueContext.new()
+		context = _make_context()
 	var session := engine.create_session(dialogue_id, context)
 	if not session:
 		return null
@@ -123,7 +133,7 @@ func start_scene(scene_id: StringName, context: DialogueContext = null) -> Dialo
 		push_error("DialogueSystem: Unknown scene '%s'." % scene_id)
 		return null
 	if not context:
-		context = DialogueContext.new()
+		context = _make_context()
 	if active_session:
 		end_dialogue()
 	var runner := DialogueSceneRunner.new()
@@ -196,7 +206,7 @@ func load_data(data: Dictionary) -> void:
 			var runner := DialogueSceneRunner.new()
 			runner.dialogue_engine = engine
 			runner.participant_provider = scene_participant_provider
-			var context := DialogueContext.new()
+			var context := _make_context()
 			if runner.restore_snapshot(scene_snap, scene, context):
 				active_scene = runner
 				active_session = runner.get_session()
@@ -207,9 +217,13 @@ func load_data(data: Dictionary) -> void:
 		# resume if needed.
 		var snapshot := DialogueEngine.DialogueSessionSnapshot.deserialize(data["active_session"])
 		if engine.has_dialogue(snapshot.dialogue_id) and not snapshot.completed:
-			var context := DialogueContext.new()
-			active_session = engine.create_session(snapshot.dialogue_id, context)
-			active_session.restore_from_snapshot(snapshot)
+			var session := engine.create_session(snapshot.dialogue_id, _make_context())
+			if session:
+				session.restore_from_snapshot(snapshot)
+				# A node removed since the save completes the session; do not
+				# leave an active-but-empty conversation.
+				if not session.is_complete:
+					active_session = session
 
 
 func reset_data() -> void:

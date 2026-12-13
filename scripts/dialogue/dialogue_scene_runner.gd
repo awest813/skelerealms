@@ -140,7 +140,8 @@ func restore_snapshot(data: Dictionary, scene: DialogueScene, context: DialogueC
 		return false
 	var snapshot := DialogueEngine.DialogueSessionSnapshot.deserialize(session_data)
 	session.restore_from_snapshot(snapshot)
-	if snapshot.completed:
+	if session.is_complete:
+		last_error = "Scene '%s' snapshot has no live node to resume." % scene.id
 		return false
 	_scene = scene
 	_session = session

@@ -165,7 +165,72 @@ func validate_definition(definition: DialogueDefinition) -> Array:
 				"node_id": node.id,
 				"detail": "Non-terminal node has no choices.",
 			})
+		for choice: DialogueChoice in node.choices:
+			_validate_choice_content(node, choice, issues)
+			if node.router and (not choice.effects.is_empty() or not choice.attempt_skill.is_empty() or choice.once):
+				issues.append({
+					"type": "router_side_effects",
+					"node_id": node.id,
+					"detail": "Router choice '%s' has effects, a persuasion attempt or once: routers only branch." % choice.id,
+				})
+	if seen.has(definition.start_node_id):
+		var reachable := _reachable_nodes(definition)
+		for node: DialogueNode in definition.nodes:
+			if not reachable.has(node.id):
+				issues.append({
+					"type": "unreachable_node",
+					"node_id": node.id,
+					"detail": "No choice or start leads to node '%s'." % node.id,
+				})
 	return issues
+
+
+func _validate_choice_content(node: DialogueNode, choice: DialogueChoice, issues: Array) -> void:
+	var pending: Array = choice.conditions.duplicate()
+	var guard := 0
+	while not pending.is_empty() and guard < 256:
+		guard += 1
+		var condition := pending.pop_back() as DialogueChoiceCondition
+		if condition == null:
+			issues.append({"type": "null_condition", "node_id": node.id,
+				"detail": "Choice '%s' has an empty condition slot." % choice.id})
+			continue
+		if condition.type == "value_compare" and not ContinuityFlags.OPERATORS.has(condition.compare_op):
+			issues.append({"type": "invalid_operator", "node_id": node.id,
+				"detail": "Choice '%s' compares with unknown operator '%s'." % [choice.id, condition.compare_op]})
+		if condition.type in ["flag", "flag_set", "value_compare"] and condition.flag.is_empty():
+			issues.append({"type": "missing_flag", "node_id": node.id,
+				"detail": "Choice '%s' has a %s condition with no flag." % [choice.id, condition.type]})
+		if condition.type == "any_of":
+			if condition.any_of.is_empty():
+				issues.append({"type": "empty_any_of", "node_id": node.id,
+					"detail": "Choice '%s' has an any_of group that can never pass." % choice.id})
+			pending.append_array(condition.any_of)
+	for effect: DialogueChoiceEffect in choice.effects + choice.fail_effects:
+		if effect == null:
+			issues.append({"type": "null_effect", "node_id": node.id,
+				"detail": "Choice '%s' has an empty effect slot." % choice.id})
+		elif effect.type in ["set_flag", "clear_flag", "set_value", "add_value"] and effect.flag.is_empty():
+			issues.append({"type": "missing_flag", "node_id": node.id,
+				"detail": "Choice '%s' has a %s effect with no flag." % [choice.id, effect.type]})
+
+
+func _reachable_nodes(definition: DialogueDefinition) -> Dictionary:
+	var by_id := {}
+	for node: DialogueNode in definition.nodes:
+		by_id[node.id] = node
+	var reached := {definition.start_node_id: true}
+	var frontier: Array = [definition.start_node_id]
+	while not frontier.is_empty():
+		var node: DialogueNode = by_id.get(frontier.pop_back())
+		if node == null:
+			continue
+		for choice: DialogueChoice in node.choices:
+			for target: StringName in [choice.next_node_id, choice.fail_next_node_id]:
+				if not target.is_empty() and not reached.has(target):
+					reached[target] = true
+					frontier.append(target)
+	return reached
 
 
 func _validate_definition(definition: DialogueDefinition) -> Dictionary:

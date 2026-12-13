@@ -15,6 +15,11 @@ extends Resource
 @export var voice_id: StringName
 ## Seconds to hold the subtitle. 0 means the game decides (line length).
 @export var display_seconds: float = 0.0
+## Router node: never shown. On entry the session takes the first choice
+## whose conditions pass and moves on, so one dialogue can open differently
+## per flag state (first meeting vs. return visit). Router choices must not
+## carry effects or persuasion attempts. No passing choice ends the dialogue.
+@export var router: bool = false
 ## Choices the player can make from this node.
 @export var choices: Array[DialogueChoice] = []
 ## Editor-only graph layout position, maintained by the dialogue tree editor.

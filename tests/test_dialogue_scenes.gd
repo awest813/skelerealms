@@ -358,3 +358,52 @@ func test_system_scene_save_load() -> void:
 	assert_true(DialogueSystem.is_in_dialogue(), "Scene must resume from save.")
 	assert_eq(DialogueSystem.get_current_node().speaker, &"Sidekick", "Resume must restore position and cast.")
 	DialogueSystem.end_dialogue()
+
+
+func test_schedule_condition_reads_dialogue_bool_flags() -> void:
+	# Dialogue writes bools; schedules compare floats. This used to be a
+	# script error (bool == float) inside ContinuityCondition.evaluate().
+	var saved := GameInfo.continuity_flags.duplicate()
+	GameInfo.set_continuity_flag("met_alice", true)
+	var condition := ContinuityCondition.new()
+	condition.flag = "met_alice"
+	condition.value = 1.0
+	assert_true(condition.evaluate())
+	condition.value = 0.0
+	assert_false(condition.evaluate())
+	GameInfo.continuity_flags.assign(saved)
+
+
+func test_flag_change_signal_fires_on_change_only() -> void:
+	var saved := GameInfo.continuity_flags.duplicate()
+	var seen: Array = []
+	var record := func(flag: String, value: Variant) -> void: seen.append([flag, value])
+	GameInfo.continuity_flag_changed.connect(record)
+	GameInfo.set_continuity_flag("signal_probe", 2)
+	GameInfo.set_continuity_flag("signal_probe", 2)
+	GameInfo.set_continuity_flag("signal_probe", true)
+	GameInfo.clear_continuity_flag("signal_probe")
+	GameInfo.clear_continuity_flag("signal_probe")
+	GameInfo.continuity_flag_changed.disconnect(record)
+	assert_eq(seen, [["signal_probe", 2], ["signal_probe", true], ["signal_probe", null]])
+	GameInfo.continuity_flags.assign(saved)
+
+
+func test_loaded_session_uses_context_factory() -> void:
+	var made: Array = []
+	var previous: Callable = DialogueSystem.context_factory
+	DialogueSystem.context_factory = func() -> DialogueContext:
+		var ctx := _TestContext.new()
+		made.append(ctx)
+		return ctx
+	DialogueSystem.register_dialogue(_persuade_tree())
+	var tree_id := _persuade_tree().id
+	DialogueSystem.start_dialogue(tree_id)
+	var blob := DialogueSystem.save()
+	DialogueSystem.end_dialogue()
+	DialogueSystem.load_data(blob)
+	assert_true(DialogueSystem.is_in_dialogue())
+	assert_eq(made.size(), 2, "Both the default start and the restore use the game's context.")
+	assert_true(DialogueSystem.active_session._context is _TestContext)
+	DialogueSystem.end_dialogue()
+	DialogueSystem.context_factory = previous

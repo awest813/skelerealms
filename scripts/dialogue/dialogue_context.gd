@@ -5,14 +5,38 @@ extends RefCounted
 ## The dialogue engine calls these to evaluate conditions and apply effects.
 
 
-## Get the value of a continuity flag.
+## Read a continuity value (bool, number or string), or [param default] when
+## unset. Override this (with [method set_value], [method has_value] and
+## [method clear_value]) to keep dialogue state somewhere other than
+## [code]GameInfo.continuity_flags[/code].
+func get_value(key: String, default: Variant = null) -> Variant:
+	return GameInfo.get_continuity_flag(key, default)
+
+
+## Store a continuity value. Null clears it.
+func set_value(key: String, value: Variant) -> void:
+	GameInfo.set_continuity_flag(key, value)
+
+
+## Whether a continuity value is set at all.
+func has_value(key: String) -> bool:
+	return get_value(key) != null
+
+
+## Remove a continuity value.
+func clear_value(key: String) -> void:
+	set_value(key, null)
+
+
+## Get a continuity flag as a bool (numbers and strings use truthiness, so
+## flags written by other systems never break dialogue).
 func get_flag(flag: String) -> bool:
-	return GameInfo.continuity_flags.get(flag, false)
+	return ContinuityFlags.is_truthy(get_value(flag, false))
 
 
 ## Set a continuity flag.
 func set_flag(flag: String, value: bool) -> void:
-	GameInfo.continuity_flags[flag] = value
+	set_value(flag, value)
 
 
 ## Get the player's reputation with a coven/faction.
@@ -74,3 +98,17 @@ func consume_item(_item_id: StringName, _quantity: int) -> bool:
 ## Give items to the player. Override to hook into your inventory.
 func give_item(_item_id: StringName, _quantity: int) -> void:
 	push_warning("DialogueContext: give_item not implemented. Override to handle.")
+
+
+## Evaluate a condition whose [member DialogueChoiceCondition.type] the engine
+## does not know. Override to add game-specific condition types. The default
+## warns and fails closed.
+func evaluate_custom_condition(condition: DialogueChoiceCondition) -> bool:
+	push_warning("DialogueContext: Unknown condition type '%s'. Override evaluate_custom_condition() to handle." % condition.type)
+	return false
+
+
+## Apply an effect whose [member DialogueChoiceEffect.type] the engine does not
+## know. Override to add game-specific effect types. The default warns.
+func apply_custom_effect(effect: DialogueChoiceEffect) -> void:
+	push_warning("DialogueContext: Unknown effect type '%s'. Override apply_custom_effect() to handle." % effect.type)

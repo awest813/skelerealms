@@ -12,6 +12,10 @@ var _completed: bool = false
 ## Roll source for persuasion attempts. Override with a seeded instance
 ## for deterministic tests or replays.
 var rng := RandomNumberGenerator.new()
+## Router hops allowed while resolving one transition (guards router loops).
+const MAX_ROUTER_HOPS := 32
+## Prefix of the continuity flags that record taken [member DialogueChoice.once] choices.
+const ONCE_FLAG_PREFIX := "dialogue_once"
 
 
 ## Whether this dialogue session has ended.
@@ -30,6 +34,7 @@ func _init(definition: DialogueDefinition, context: DialogueContext, node_map: D
 	_context = context
 	_node_map = node_map
 	_current_node_id = definition.start_node_id
+	_settle_route()
 
 
 ## Get the current node as a view with resolved choice availability.
@@ -88,7 +93,7 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 		result.current_node = _to_node_view(node)
 		return result
 
-	# Check conditions
+	# Check conditions (a taken once-choice reports as blocked too)
 	var blocked_by := _get_blocked_by_reason(choice)
 	if not blocked_by.is_empty():
 		result.success = false
@@ -102,6 +107,15 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 	var use_effects: Array[DialogueChoiceEffect] = choice.effects
 	var target_id: StringName = choice.next_node_id
 	var ends: bool = choice.ends_dialogue
+	# Payments are checked before the roll so an unaffordable bribe neither
+	# rolls nor burns the once-flag.
+	var payment_failure := _pay(choice.effects) if choice.attempt_skill.is_empty() else ""
+	if not payment_failure.is_empty():
+		result.success = false
+		result.message = payment_failure
+		result.is_complete = _completed
+		result.current_node = _to_node_view(node)
+		return result
 	result.attempted = not choice.attempt_skill.is_empty()
 	result.attempt_succeeded = true
 	if result.attempted:
@@ -109,17 +123,26 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 		if not result.attempt_succeeded:
 			use_effects = choice.fail_effects
 			target_id = choice.fail_next_node_id
-			if target_id.is_empty():
-				# Fizzle: stay on the current node, but apply fail effects.
-				_apply_effect_list(use_effects)
-				result.success = false
-				result.message = "Persuasion failed."
-				result.is_complete = _completed
-				result.current_node = _to_node_view(node)
-				return result
+		payment_failure = _pay(use_effects)
+		if not payment_failure.is_empty():
+			result.success = false
+			result.message = payment_failure
+			result.is_complete = _completed
+			result.current_node = _to_node_view(node)
+			return result
+		if not result.attempt_succeeded and target_id.is_empty():
+			# Fizzle: stay on the current node, but apply fail effects.
+			_mark_once(node, choice)
+			_apply_effect_list(use_effects, true)
+			result.success = false
+			result.message = "Persuasion failed."
+			result.is_complete = _completed
+			result.current_node = _to_node_view(node)
+			return result
 
-	# Apply effects
-	_apply_effect_list(use_effects)
+	# Apply effects (payments already taken above)
+	_mark_once(node, choice)
+	_apply_effect_list(use_effects, true)
 
 	# Determine whether dialogue ends
 	var should_end: bool = ends or node.terminal or target_id.is_empty()
@@ -132,8 +155,15 @@ func choose(choice_id: StringName) -> DialogueEngine.DialogueAdvanceResult:
 		result.current_node = null
 		return result
 
-	# Advance to next node
+	# Advance to next node, following any router nodes
 	_current_node_id = target_id
+	_settle_route()
+	if _completed:
+		result.success = true
+		result.message = "Dialogue complete."
+		result.is_complete = true
+		result.current_node = null
+		return result
 	var next_node := get_current_node()
 	if not next_node:
 		_completed = true
@@ -169,10 +199,21 @@ func get_snapshot() -> DialogueEngine.DialogueSessionSnapshot:
 	return snapshot
 
 
-## Restore session state from a snapshot.
+## Restore session state from a snapshot. Routers are not re-run (their
+## choices are pure), and a node that no longer exists in the definition (an
+## updated or modded tree) completes the session instead of leaving it stuck.
 func restore_from_snapshot(snapshot: DialogueEngine.DialogueSessionSnapshot) -> void:
 	_current_node_id = snapshot.current_node_id
 	_completed = snapshot.completed
+	if not _completed and not _node_map.has(_current_node_id):
+		_completed = true
+		_current_node_id = &""
+
+
+## Continuity flag key recording that a [member DialogueChoice.once] choice
+## was taken.
+static func once_flag(dialogue_id: StringName, node_id: StringName, choice_id: StringName) -> String:
+	return "%s/%s/%s/%s" % [ONCE_FLAG_PREFIX, dialogue_id, node_id, choice_id]
 
 
 # ── Private helpers ─────────────────────────────────────────────────────────
@@ -188,10 +229,14 @@ func _to_node_view(node: DialogueNode) -> DialogueEngine.DialogueNodeView:
 	view.display_seconds = node.display_seconds
 
 	for choice: DialogueChoice in node.choices:
+		if choice.once and _once_taken(node, choice):
+			continue
+		var blocked := _get_blocked_by_reason(choice)
+		if choice.hide_when_unavailable and not blocked.is_empty():
+			continue
 		var cv := DialogueEngine.DialogueChoiceView.new()
 		cv.id = choice.id
 		cv.text = choice.text
-		var blocked := _get_blocked_by_reason(choice)
 		cv.is_available = blocked.is_empty()
 		cv.blocked_by = blocked
 		cv.attempt_skill = choice.attempt_skill
@@ -202,12 +247,65 @@ func _to_node_view(node: DialogueNode) -> DialogueEngine.DialogueNodeView:
 
 
 func _get_blocked_by_reason(choice: DialogueChoice) -> String:
+	if choice.once:
+		var node: DialogueNode = _node_map.get(_current_node_id)
+		if node and _once_taken(node, choice):
+			return "Choice already taken."
 	if choice.conditions.is_empty():
 		return ""
 	var failed := DialogueConditions.first_failure(choice.conditions, _context)
 	if failed == null:
 		return ""
+	if not failed.blocked_text.is_empty():
+		return failed.blocked_text
 	return "Choice blocked by %s." % failed.type
+
+
+func _once_taken(node: DialogueNode, choice: DialogueChoice) -> bool:
+	return _context.get_flag(once_flag(_definition.id, node.id, choice.id))
+
+
+func _mark_once(node: DialogueNode, choice: DialogueChoice) -> void:
+	if choice.once:
+		_context.set_flag(once_flag(_definition.id, node.id, choice.id), true)
+
+
+## Follow router nodes from the current node: take the first choice whose
+## conditions pass. Ends the session when a router has no passing choice, a
+## choice ends the dialogue, or routers loop.
+func _settle_route() -> void:
+	for hop in MAX_ROUTER_HOPS:
+		var node: DialogueNode = _node_map.get(_current_node_id)
+		if node == null or not node.router:
+			return
+		var next: DialogueChoice = null
+		for choice: DialogueChoice in node.choices:
+			if DialogueConditions.passes_all(choice.conditions, _context):
+				next = choice
+				break
+		if next == null or next.ends_dialogue or next.next_node_id.is_empty():
+			_completed = true
+			_current_node_id = &""
+			return
+		_current_node_id = next.next_node_id
+	push_warning("DialogueSession: router loop in dialogue '%s'." % _definition.id)
+	_completed = true
+	_current_node_id = &""
+
+
+## Take every consume_item payment in [param effects], all or nothing. Returns
+## an empty string on success or a failure message after refunding.
+func _pay(effects: Array[DialogueChoiceEffect]) -> String:
+	var paid: Array[DialogueChoiceEffect] = []
+	for effect: DialogueChoiceEffect in effects:
+		if effect.type != "consume_item":
+			continue
+		if not _context.consume_item(effect.item_id, effect.quantity):
+			for refund: DialogueChoiceEffect in paid:
+				_context.give_item(refund.item_id, refund.quantity)
+			return "Cannot pay %d × %s." % [effect.quantity, effect.item_id]
+		paid.append(effect)
+	return ""
 
 
 func _evaluate_condition(condition: DialogueChoiceCondition) -> bool:
@@ -218,11 +316,17 @@ func _apply_effects(choice: DialogueChoice) -> void:
 	_apply_effect_list(choice.effects)
 
 
-func _apply_effect_list(effects: Array[DialogueChoiceEffect]) -> void:
+func _apply_effect_list(effects: Array[DialogueChoiceEffect], payments_taken: bool = false) -> void:
 	for effect: DialogueChoiceEffect in effects:
 		match effect.type:
 			"set_flag":
 				_context.set_flag(effect.flag, effect.flag_value)
+			"clear_flag":
+				_context.clear_value(effect.flag)
+			"set_value":
+				_context.set_value(effect.flag, effect.value)
+			"add_value":
+				_context.set_value(effect.flag, ContinuityFlags.to_number(_context.get_value(effect.flag, 0.0)) + effect.value)
 			"faction_delta":
 				_context.adjust_faction_reputation(effect.faction_id, effect.amount)
 			"emit_event":
@@ -230,7 +334,8 @@ func _apply_effect_list(effects: Array[DialogueChoiceEffect]) -> void:
 			"activate_quest":
 				_context.activate_quest(effect.quest_id)
 			"consume_item":
-				_context.consume_item(effect.item_id, effect.quantity)
+				if not payments_taken:
+					_context.consume_item(effect.item_id, effect.quantity)
 			"give_item":
 				_context.give_item(effect.item_id, effect.quantity)
 			"recruit_companion":
@@ -240,4 +345,4 @@ func _apply_effect_list(effects: Array[DialogueChoiceEffect]) -> void:
 				if not CompanionSystem.dismiss(effect.companion_id):
 					push_warning("DialogueSession: dismiss_companion failed for '%s'." % effect.companion_id)
 			_:
-				push_warning("DialogueSession: Unknown effect type '%s'." % effect.type)
+				_context.apply_custom_effect(effect)

@@ -19,8 +19,17 @@ class StubContext extends DialogueContext:
 	var consumed_items: Dictionary = {}
 	var given_items: Dictionary = {}
 
+	func get_value(key: String, default: Variant = null) -> Variant:
+		return flags.get(key, default)
+
+	func set_value(key: String, value: Variant) -> void:
+		if value == null:
+			flags.erase(key)
+		else:
+			flags[key] = value
+
 	func get_flag(flag: String) -> bool:
-		return flags.get(flag, false)
+		return ContinuityFlags.is_truthy(flags.get(flag, false))
 
 	func set_flag(flag: String, value: bool) -> void:
 		flags[flag] = value
@@ -55,6 +64,7 @@ class StubContext extends DialogueContext:
 
 	func give_item(item_id: StringName, quantity: int) -> void:
 		given_items[item_id] = given_items.get(item_id, 0) + quantity
+		inventory[item_id] = inventory.get(item_id, 0) + quantity
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -454,3 +464,281 @@ func test_skill_min_condition_blocks_when_skill_too_low() -> void:
 		if cv.id == &"persuade":
 			persuade_view2 = cv
 	assert_true(persuade_view2.is_available)
+
+
+# ── Choice flags: values, grouping, once, routers, payments ─────────────────
+
+
+class CustomContext extends StubContext:
+	var custom_effects: Array[StringName] = []
+	func evaluate_custom_condition(condition: DialogueChoiceCondition) -> bool:
+		return condition.type == "is_night" and flags.get("night", false)
+	func apply_custom_effect(effect: DialogueChoiceEffect) -> void:
+		custom_effects.append(StringName(effect.type))
+
+
+func _cond(type: String, flag := "", op := ">=", value := 0.0) -> DialogueChoiceCondition:
+	var c := DialogueChoiceCondition.new()
+	c.type = type
+	c.flag = flag
+	c.compare_op = op
+	c.compare_value = value
+	return c
+
+
+func _effect(type: String, flag := "", value := 0.0) -> DialogueChoiceEffect:
+	var e := DialogueChoiceEffect.new()
+	e.type = type
+	e.flag = flag
+	e.value = value
+	return e
+
+
+## start: [insult (+1 insults, loops), apologise (needs insults >= 2), leave]
+func _counter_dialogue() -> DialogueDefinition:
+	var insult := _make_choice(&"insult", "You smell.", &"start")
+	insult.effects = [_effect("add_value", "insults", 1.0)]
+	var apologise := _make_choice(&"apologise", "Sorry, sorry.", &"end")
+	var gate := _cond("value_compare", "insults", ">=", 2.0)
+	gate.blocked_text = "[Insult them twice first]"
+	apologise.conditions = [gate]
+	var hidden := _make_choice(&"secret", "Psst.", &"end")
+	hidden.conditions = [_cond("flag", "knows_secret")]
+	hidden.hide_when_unavailable = true
+	var def := DialogueDefinition.new()
+	def.id = &"counter"
+	def.start_node_id = &"start"
+	def.nodes = [_make_node(&"start", "Clerk", "Next!", [insult, apologise, hidden, _make_choice(&"leave", "Bye.")]),
+		_make_node(&"end", "Clerk", "Fine.")]
+	return def
+
+
+func _choice_view(view: DialogueEngine.DialogueNodeView, id: StringName) -> DialogueEngine.DialogueChoiceView:
+	for cv: DialogueEngine.DialogueChoiceView in view.choices:
+		if cv.id == id:
+			return cv
+	return null
+
+
+func test_counter_values_gate_choices() -> void:
+	var ctx := StubContext.new()
+	var session := _make_engine_with(_counter_dialogue()).create_session(&"counter", ctx)
+	var apologise := _choice_view(session.get_current_node(), &"apologise")
+	assert_false(apologise.is_available)
+	assert_eq(apologise.blocked_by, "[Insult them twice first]", "Authored blocked text reaches the UI.")
+	session.choose(&"insult")
+	assert_false(session.choose(&"apologise").success)
+	session.choose(&"insult")
+	assert_eq(ctx.flags["insults"], 2.0)
+	assert_true(session.choose(&"apologise").success)
+
+
+func test_hide_when_unavailable() -> void:
+	var ctx := StubContext.new()
+	var session := _make_engine_with(_counter_dialogue()).create_session(&"counter", ctx)
+	assert_null(_choice_view(session.get_current_node(), &"secret"))
+	assert_false(session.choose(&"secret").success, "Hidden choices cannot be forced.")
+	ctx.flags["knows_secret"] = true
+	assert_not_null(_choice_view(session.get_current_node(), &"secret"))
+
+
+func test_value_effects_and_comparisons() -> void:
+	var ctx := StubContext.new()
+	ctx.flags["gold_owed"] = 50
+	assert_true(DialogueConditions.passes(_cond("value_compare", "gold_owed", ">", 49.5), ctx))
+	assert_true(DialogueConditions.passes(_cond("value_compare", "missing", "==", 0.0), ctx), "Unset reads as 0.")
+	ctx.flags["mood"] = true
+	assert_true(DialogueConditions.passes(_cond("value_compare", "mood", "==", 1.0), ctx), "Bools compare as 1/0.")
+	assert_false(DialogueConditions.passes(_cond("value_compare", "gold_owed", "=>", 1.0), ctx), "Unknown operators fail.")
+	var choice := _make_choice(&"pay", "Pay up.")
+	choice.effects = [_effect("set_value", "gold_owed", 0.0), _effect("clear_flag", "mood")]
+	var def := DialogueDefinition.new()
+	def.id = &"values"
+	def.start_node_id = &"s"
+	def.nodes = [_make_node(&"s", "", "", [choice])]
+	_make_engine_with(def).create_session(&"values", ctx).choose(&"pay")
+	assert_eq(ctx.flags["gold_owed"], 0.0)
+	assert_false(ctx.flags.has("mood"))
+
+
+func test_negate_flag_set_and_any_of() -> void:
+	var ctx := StubContext.new()
+	var never_met := _cond("flag_set", "met")
+	never_met.negate = true
+	assert_true(DialogueConditions.passes(never_met, ctx))
+	ctx.flags["met"] = false
+	assert_false(DialogueConditions.passes(never_met, ctx), "flag_set is about presence, not truth.")
+	var either := _cond("any_of")
+	either.any_of = [_cond("flag", "is_guard"), _cond("value_compare", "bribe", ">=", 10.0)]
+	assert_false(DialogueConditions.passes(either, ctx))
+	ctx.flags["bribe"] = 10
+	assert_true(DialogueConditions.passes(either, ctx))
+
+
+func test_custom_condition_and_effect_types_delegate_to_context() -> void:
+	var ctx := CustomContext.new()
+	var night := _cond("is_night")
+	assert_false(DialogueConditions.passes(night, ctx))
+	ctx.flags["night"] = true
+	assert_true(DialogueConditions.passes(night, ctx))
+	var choice := _make_choice(&"howl", "Awoo.")
+	choice.conditions = [night]
+	choice.effects = [_effect("summon_wolves")]
+	var def := DialogueDefinition.new()
+	def.id = &"custom"
+	def.start_node_id = &"s"
+	def.nodes = [_make_node(&"s", "", "", [choice])]
+	assert_true(_make_engine_with(def).create_session(&"custom", ctx).choose(&"howl").success)
+	assert_eq(ctx.custom_effects, [&"summon_wolves"] as Array[StringName])
+
+
+func _once_dialogue() -> DialogueDefinition:
+	var ask := _make_choice(&"ask_rumour", "Heard anything?", &"hub")
+	ask.once = true
+	ask.effects = [_effect("add_value", "rumours", 1.0)]
+	var def := DialogueDefinition.new()
+	def.id = &"tavern"
+	def.start_node_id = &"hub"
+	def.nodes = [_make_node(&"hub", "Barkeep", "What'll it be?", [ask, _make_choice(&"leave", "Nothing.")])]
+	return def
+
+
+func test_once_choice_is_taken_once_across_sessions() -> void:
+	var ctx := StubContext.new()
+	var engine := _make_engine_with(_once_dialogue())
+	var session := engine.create_session(&"tavern", ctx)
+	assert_not_null(_choice_view(session.get_current_node(), &"ask_rumour"))
+	assert_true(session.choose(&"ask_rumour").success)
+	assert_null(_choice_view(session.get_current_node(), &"ask_rumour"), "Gone from the hub.")
+	assert_false(session.choose(&"ask_rumour").success)
+	var again := engine.create_session(&"tavern", ctx)
+	assert_null(_choice_view(again.get_current_node(), &"ask_rumour"), "Still gone next conversation.")
+	assert_eq(ctx.flags["rumours"], 1.0)
+	assert_true(ctx.flags[DialogueSession.once_flag(&"tavern", &"hub", &"ask_rumour")])
+
+
+func test_once_persuasion_cannot_be_rerolled() -> void:
+	var plead := _make_choice(&"plead", "Let me in?", &"inside")
+	plead.attempt_skill = &"speech"
+	plead.attempt_difficulty = 1000 # 5% floor
+	plead.once = true
+	var def := DialogueDefinition.new()
+	def.id = &"gate"
+	def.start_node_id = &"door"
+	def.nodes = [_make_node(&"door", "Guard", "No entry.", [plead, _make_choice(&"leave", "Fine.")]),
+		_make_node(&"inside", "Guard", "Go on.")]
+	var session := _make_engine_with(def).create_session(&"gate", StubContext.new())
+	session.rng.seed = 7
+	var result := session.choose(&"plead")
+	assert_true(result.attempted)
+	assert_false(result.attempt_succeeded)
+	assert_null(_choice_view(session.get_current_node(), &"plead"), "A fizzled once-attempt is spent.")
+	assert_false(session.choose(&"plead").success)
+
+
+func _router_dialogue() -> DialogueDefinition:
+	var returning := _make_choice(&"to_return", "", &"welcome_back")
+	returning.conditions = [_cond("flag", "met_smith")]
+	var banned := _make_choice(&"to_banned", "")
+	banned.conditions = [_cond("flag", "banned")]
+	banned.ends_dialogue = true
+	var router := _make_node(&"entry", "", "", [banned, returning, _make_choice(&"to_first", "", &"first_meeting")])
+	router.router = true
+	var meet := _make_choice(&"intro", "I'm new here.", &"entry")
+	meet.effects = [_effect("set_flag", "met_smith")]
+	meet.effects[0].flag_value = true
+	var def := DialogueDefinition.new()
+	def.id = &"smith"
+	def.start_node_id = &"entry"
+	def.nodes = [router, _make_node(&"first_meeting", "Smith", "Who are you?", [meet]),
+		_make_node(&"welcome_back", "Smith", "Back again!", [_make_choice(&"bye", "Bye.")])]
+	return def
+
+
+func test_router_picks_opening_by_flags() -> void:
+	var ctx := StubContext.new()
+	var engine := _make_engine_with(_router_dialogue())
+	var first := engine.create_session(&"smith", ctx)
+	assert_eq(first.get_current_node().id, &"first_meeting")
+	var result := first.choose(&"intro")
+	assert_eq(result.current_node.id, &"welcome_back", "Advancing into a router routes immediately.")
+	assert_eq(engine.create_session(&"smith", ctx).get_current_node().id, &"welcome_back")
+	ctx.flags["banned"] = true
+	var banned := engine.create_session(&"smith", ctx)
+	assert_true(banned.is_complete, "A router choice may end the conversation outright.")
+	assert_null(banned.get_current_node())
+
+
+func test_router_loop_terminates() -> void:
+	var a := _make_node(&"a", "", "", [_make_choice(&"go", "", &"b")])
+	a.router = true
+	var b := _make_node(&"b", "", "", [_make_choice(&"go", "", &"a")])
+	b.router = true
+	var def := DialogueDefinition.new()
+	def.id = &"loop"
+	def.start_node_id = &"a"
+	def.nodes = [a, b]
+	var session := _make_engine_with(def).create_session(&"loop", StubContext.new())
+	assert_true(session.is_complete)
+
+
+func test_payments_are_all_or_nothing() -> void:
+	var pay_gold := _effect("consume_item")
+	pay_gold.item_id = &"gold"
+	pay_gold.quantity = 10
+	var pay_gem := _effect("consume_item")
+	pay_gem.item_id = &"gem"
+	pay_gem.quantity = 1
+	var bribe := _make_choice(&"bribe", "Here.", &"inside")
+	bribe.effects = [pay_gold, pay_gem, _effect("set_flag", "bribed")]
+	bribe.effects[2].flag_value = true
+	var def := DialogueDefinition.new()
+	def.id = &"bribe"
+	def.start_node_id = &"door"
+	def.nodes = [_make_node(&"door", "Guard", "Well?", [bribe]), _make_node(&"inside", "Guard", "Quick.")]
+	var ctx := StubContext.new()
+	ctx.inventory = {&"gold": 25}
+	var session := _make_engine_with(def).create_session(&"bribe", ctx)
+	var result := session.choose(&"bribe")
+	assert_false(result.success)
+	assert_eq(ctx.inventory[&"gold"], 25, "Gold refunded when the gem is missing.")
+	assert_false(ctx.flags.has("bribed"), "No other effect applies.")
+	assert_eq(session.get_current_node().id, &"door")
+	ctx.inventory[&"gem"] = 1
+	assert_true(session.choose(&"bribe").success)
+	assert_eq(ctx.inventory[&"gold"], 15, "Paid exactly once.")
+	assert_eq(ctx.inventory[&"gem"], 0)
+
+
+func test_restore_to_removed_node_completes() -> void:
+	var engine := _make_engine_with(_make_simple_dialogue())
+	var snap := DialogueEngine.DialogueSessionSnapshot.new()
+	snap.dialogue_id = &"test_simple"
+	snap.current_node_id = &"node_removed_in_patch"
+	var session := engine.create_session(&"test_simple", StubContext.new())
+	session.restore_from_snapshot(snap)
+	assert_true(session.is_complete)
+
+
+func test_validation_reports_flag_system_mistakes() -> void:
+	var def := _router_dialogue()
+	def.nodes[0].choices[0].effects = [_effect("set_flag", "x")]
+	def.nodes.append(_make_node(&"orphan", "", "", [_make_choice(&"x", "x")]))
+	var bad := _make_choice(&"bad", "?", &"welcome_back")
+	bad.conditions = [_cond("value_compare", "k", "=>", 1.0), _cond("any_of"), _cond("flag")]
+	def.nodes[2].choices.append(bad)
+	var types := []
+	for issue in DialogueEngine.new().validate_definition(def):
+		types.append(issue.type)
+	for expected in ["router_side_effects", "unreachable_node", "invalid_operator", "empty_any_of", "missing_flag"]:
+		assert_has(types, expected)
+	assert_true(DialogueEngine.new().validate_definition(_router_dialogue()).is_empty(), "A clean router tree validates.")
+
+
+func test_continuity_flag_coercion() -> void:
+	assert_true(ContinuityFlags.compare(true, "==", 1.0))
+	assert_true(ContinuityFlags.compare("3", ">", 2))
+	assert_true(ContinuityFlags.compare("ally", "==", "ally"))
+	assert_false(ContinuityFlags.compare("ally", "<", 3))
+	assert_true(ContinuityFlags.is_truthy(2.0))
+	assert_false(ContinuityFlags.is_truthy(""))

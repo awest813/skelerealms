@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Dialogue and choice-flag audit
+
+- Fixed: schedule `ContinuityCondition` compared flags with `==` against a float,
+  a script error for the bool flags dialogue writes. Flags now coerce through
+  `ContinuityFlags` (bools as 1/0, numeric strings parsed).
+- Fixed: conversations restored from a save used a default `DialogueContext`,
+  losing the game's inventory/skill rules. `DialogueSystem.context_factory` now
+  builds contexts for default starts and restores.
+- Fixed: a snapshot pointing at a removed node left an active-but-empty session.
+- Fixed: a failed `consume_item` still applied the choice's other effects.
+  Payments are now taken first, all-or-nothing, with refunds.
+- Fixed: unknown condition/effect types could not be extended despite the docs;
+  they now delegate to `evaluate_custom_condition()` / `apply_custom_effect()`.
+- Added value flags: `value_compare`, `flag_set` and `any_of` conditions, `negate`
+  and player-facing `blocked_text` on every condition; `set_value`, `add_value`
+  and `clear_flag` effects.
+- Added `DialogueChoice.once` (spent by persuasion attempts too, so failed rolls
+  cannot be rerolled) and `hide_when_unavailable`.
+- Added router nodes for flag-based openings and branches.
+- Added `GameInfo.set_continuity_flag()`, `clear_continuity_flag()`,
+  `get_continuity_flag()` and the `continuity_flag_changed` signal.
+- Validation reports unreachable nodes, router side effects, unknown compare
+  operators, empty `any_of` groups, empty flag keys and empty slots.
+
 ### Gun combat audit
 
 - Automatic fire now holds `shot_interval` at any frame rate: cooldown overshoot

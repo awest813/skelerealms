@@ -34,6 +34,7 @@ Create a `DialogueDefinition` resource (`.tres`):
 | `speaker` | `String` | Who is speaking (display name or translation key). |
 | `text` | `String` | The dialogue line. |
 | `terminal` | `bool` | If `true`, all choices end the conversation. |
+| `router` | `bool` | Never shown: on entry the session takes the first choice whose conditions pass (see [Router nodes](#router-nodes)). |
 | `choices` | `Array[DialogueChoice]` | The player's response options. |
 
 ### Choices (`DialogueChoice`)
@@ -50,14 +51,19 @@ Create a `DialogueDefinition` resource (`.tres`):
 | `attempt_difficulty` | `int` | Subtracted from the roll chance. |
 | `fail_next_node_id` | `StringName` | Branch on failed attempts. Empty = stay (fizzle). |
 | `fail_effects` | `Array[DialogueChoiceEffect]` | Applied only when the attempt fails. |
+| `once` | `bool` | Can be taken once per playthrough; afterwards it is hidden. A persuasion attempt spends it, pass or fail, so it cannot be rerolled. |
+| `hide_when_unavailable` | `bool` | Hide the choice while its conditions fail instead of showing it greyed out. |
 
 ### Conditions (`DialogueChoiceCondition`)
 
-All conditions on a choice must pass for it to appear as available (it still shows, but `is_available` will be `false` so your UI can grey it out).
+All conditions on a choice must pass for it to appear as available (it still shows, but `is_available` will be `false` so your UI can grey it out). `blocked_by` carries the first failing condition's `blocked_text` (e.g. `"[Speech 50]"`) when set. Every condition also has `negate` to invert it.
 
 | `type` | Required fields | Description |
 |---|---|---|
-| `"flag"` | `flag`, `flag_equals` | A continuity flag must equal a boolean value. |
+| `"flag"` | `flag`, `flag_equals` | A continuity flag's truthiness must equal a boolean value. |
+| `"flag_set"` | `flag` | The flag has been set to anything (with `negate`: "never set"). |
+| `"value_compare"` | `flag`, `compare_op`, `compare_value` | Numeric comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`). Unset reads as 0, `true`/`false` as 1/0. |
+| `"any_of"` | `any_of` | Passes when any sub-condition passes (OR group). |
 | `"faction_min"` | `faction_id`, `min_value` | Player's reputation with a coven must be ≥ `min_value`. |
 | `"quest_status"` | `quest_id`, `quest_status` | A quest must have a specific status (`"inactive"`, `"active"`, `"completed"`). |
 | `"has_item"` | `item_id`, `min_quantity` | Player's inventory must contain ≥ `min_quantity` of the item. |
@@ -70,11 +76,44 @@ Effects are applied when a choice is selected.
 | `type` | Required fields | Description |
 |---|---|---|
 | `"set_flag"` | `flag`, `flag_value` | Set a continuity flag. |
+| `"clear_flag"` | `flag` | Remove a flag. |
+| `"set_value"` | `flag`, `value` | Store a number. |
+| `"add_value"` | `flag`, `value` | Add to a number (counters: times insulted, debt). Negative subtracts. |
 | `"faction_delta"` | `faction_id`, `amount` | Adjust the player's coven reputation. |
 | `"emit_event"` | `event_id` | Calls `DialogueContext.emit_event()` for custom handling. |
 | `"activate_quest"` | `quest_id` | Activate a quest via `QuestSystem`. |
-| `"consume_item"` | `item_id`, `quantity` | Remove items from the player's inventory. |
+| `"consume_item"` | `item_id`, `quantity` | Remove items from the player's inventory. Payments run first and are all-or-nothing: if one fails, earlier ones are refunded through `give_item()` and nothing else applies. |
 | `"give_item"` | `item_id`, `quantity` | Give items to the player. |
+
+Unknown condition and effect types are delegated to
+`DialogueContext.evaluate_custom_condition()` / `apply_custom_effect()`, so a game
+adds its own types by overriding those.
+
+### Router nodes
+
+A router node branches on game state without showing anything. Use one as the
+start node to open differently for a first meeting, a return visit or a banned
+player:
+
+```text
+entry (router)
+  -> [flag banned]      ends_dialogue
+  -> [flag met_smith]   welcome_back
+  -> (no conditions)    first_meeting
+```
+
+Router choices must not have effects, persuasion attempts or `once` (validation
+reports `router_side_effects`), so restoring a save never re-runs them. A router
+with no passing choice ends the conversation; router loops end it too.
+
+### Continuity flags
+
+Dialogue state lives in `GameInfo.continuity_flags` and is saved with the game.
+Use `GameInfo.set_continuity_flag()` / `clear_continuity_flag()` from code: they
+emit `GameInfo.continuity_flag_changed(flag, value)` when a value actually
+changes, so quests and world scripts can react. Flags may be bools, numbers or
+strings; `ContinuityFlags` coerces them consistently for dialogue and schedule
+`ContinuityCondition`s (a dialogue `true` matches a schedule value of `1`).
 
 ## Starting a Dialogue Session
 
@@ -225,7 +264,14 @@ func emit_event(event_id: StringName, _payload: Dictionary = {}) -> void:
             PlayerInventory.add(&"ancient_sword", 1)
 ```
 
-The default implementations handle flags (`GameInfo.continuity_flags`), faction reputation (`CovenSystem`), and quest status (`QuestSystem`) automatically.
+The default implementations handle flags (`GameInfo.continuity_flags`), faction reputation (`CovenSystem`), and quest status (`QuestSystem`) automatically. To keep flags elsewhere, override `get_value`/`set_value` (and optionally `has_value`/`clear_value`); `get_flag`/`set_flag` build on them.
+
+Set `DialogueSystem.context_factory` once at startup so every conversation, and
+every conversation restored from a save, uses your context:
+
+```gdscript
+DialogueSystem.context_factory = func() -> DialogueContext: return MyDialogueContext.new()
+```
 
 ## Saving Session State
 
@@ -240,7 +286,7 @@ var snapshot := session.get_snapshot()
 session.restore_from_snapshot(snapshot)
 ```
 
-`DialogueSystem` is in the `savegame_gameinfo` group — the system-level state (registered definitions) persists automatically. Individual session snapshots must be saved by your game code if needed.
+`DialogueSystem` is in the `savegame_gameinfo` group and saves the active conversation or scene automatically; loading restores it with `context_factory`. A snapshot pointing at a node that no longer exists (an updated or modded tree) completes the session instead of leaving it stuck.
 
 ## Signals
 
