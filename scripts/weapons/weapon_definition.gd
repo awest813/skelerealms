@@ -67,6 +67,16 @@ enum FireMode {
 ## Seconds to equip/swap to this weapon.
 @export var equip_time: float = 0.4
 
+@export_category("Range")
+## Distance at which damage starts to fall off. Ignored while
+## [member falloff_end] is 0.
+@export var falloff_start: float = 0.0
+## Distance at which damage reaches [member falloff_min_multiplier]. 0 disables
+## falloff (full damage out to the action's hitscan range).
+@export var falloff_end: float = 0.0
+## Damage multiplier at and beyond [member falloff_end].
+@export var falloff_min_multiplier: float = 0.5
+
 @export_category("Condition")
 ## Maximum condition (durability). 0 disables condition mechanics.
 @export var max_condition: float = 100.0
@@ -121,6 +131,21 @@ func condition_damage_scale(condition: float) -> float:
 	return lerpf(condition_min_damage_multiplier, 1.0, ratio)
 
 
+## Damage multiplier for a hit at [param distance] from the muzzle.
+func falloff_scale(distance: float) -> float:
+	return falloff_multiplier(distance, falloff_start, falloff_end, falloff_min_multiplier)
+
+
+## Linear range falloff: 1.0 up to [param start], [param minimum] from
+## [param end] on. [param end] <= 0 disables falloff.
+static func falloff_multiplier(distance: float, start: float, end: float, minimum: float) -> float:
+	if end <= 0.0 or not is_finite(distance):
+		return 1.0
+	if end <= start:
+		return 1.0 if distance < end else minimum
+	return lerpf(1.0, minimum, clampf(inverse_lerp(start, end, distance), 0.0, 1.0))
+
+
 ## Validate the definition. Returns an array of issue strings (empty = valid).
 func validate() -> Array[String]:
 	var issues: Array[String] = []
@@ -145,6 +170,14 @@ func validate() -> Array[String]:
 		var value:float = get(field)
 		if not is_finite(value) or value < 0:
 			issues.append("invalid_" + field)
+	for field in ["falloff_start", "falloff_end"]:
+		var value: float = get(field)
+		if not is_finite(value) or value < 0:
+			issues.append("invalid_" + field)
+	if falloff_end > 0.0 and falloff_end < falloff_start:
+		issues.append("falloff_end_before_start")
+	if not is_finite(falloff_min_multiplier) or falloff_min_multiplier < 0 or falloff_min_multiplier > 1:
+		issues.append("invalid_falloff_multiplier")
 	if pellets_per_shot < 1:
 		issues.append("nonpositive_pellets_per_shot")
 	if spread >= 90 or ads_spread >= 90:

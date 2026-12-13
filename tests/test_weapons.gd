@@ -1448,3 +1448,161 @@ func test_npc_reloads_while_suppressed() -> void:
 	module.add_suppression(5.0)
 	module._process(module.decision_interval + 0.01)
 	assert_true(wc.is_reloading(), "Pinned down is when you reload.")
+
+
+# ── Gun combat polish: falloff, impacts, NPC bursts and resolution ───────
+
+
+func test_falloff_multiplier_curve() -> void:
+	var d := _def()
+	assert_eq(d.falloff_scale(500.0), 1.0, "Disabled by default.")
+	d.falloff_start = 10.0
+	d.falloff_end = 30.0
+	d.falloff_min_multiplier = 0.4
+	assert_eq(d.falloff_scale(5.0), 1.0)
+	assert_almost_eq(d.falloff_scale(20.0), 0.7, 0.0001)
+	assert_almost_eq(d.falloff_scale(80.0), 0.4, 0.0001)
+	assert_true(d.validate().is_empty())
+	d.falloff_end = 5.0
+	assert_has(d.validate(), "falloff_end_before_start")
+	d.falloff_end = 30.0
+	d.falloff_min_multiplier = 1.5
+	assert_has(d.validate(), "invalid_falloff_multiplier")
+
+
+func test_resolve_shot_applies_falloff_and_reports_impacts() -> void:
+	var d := _def()
+	d.spread = 0.0
+	d.falloff_start = 2.0
+	d.falloff_end = 6.0
+	d.falloff_min_multiplier = 0.5
+	d.condition_wear_per_shot = 0.0
+	var wc := _make_weapon("w_falloff")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	var t := _hurtbox_target("falloff_target", Vector3(0, 0, -11)) # Front face at 10 m.
+	add_child_autofree(t[0])
+	await get_tree().physics_frame
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	var result := ctrl.resolve_shot(get_viewport().world_3d.direct_space_state, Vector3.ZERO, Vector3.FORWARD)
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(t[1].size(), 1)
+	if not t[1].is_empty(): assert_almost_eq(t[1][0].damage_effects[&"ballistic"], 5.0, 0.001, "Half damage past falloff_end.")
+	assert_eq(ctrl.last_impacts.size(), 1)
+	assert_signal_emit_count(ctrl, "shot_impacted", 1)
+	var impact: Dictionary = ctrl.last_impacts[0]
+	assert_true(impact.hit)
+	assert_almost_eq(impact.distance, 10.0, 0.01)
+	assert_almost_eq(impact.position.z, -10.0, 0.01)
+	assert_almost_eq(impact.normal.z, 1.0, 0.01)
+
+
+func test_resolve_shot_reports_wall_impacts_and_clean_misses() -> void:
+	var d := _def()
+	d.spread = 0.0
+	var wc := _make_weapon("w_wall_impact")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	wall.add_child(shape)
+	wall.position = Vector3(0, 0, -5)
+	add_child_autofree(wall)
+	await get_tree().physics_frame
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	var space := get_viewport().world_3d.direct_space_state
+	assert_eq(ctrl.resolve_shot(space, Vector3.ZERO, Vector3.FORWARD), HitPipeline.HitResult.MISSED)
+	assert_signal_emit_count(ctrl, "shot_impacted", 1, "A wall hit still yields a decal impact.")
+	assert_eq(ctrl.last_impacts[0].collider, wall)
+	assert_eq(ctrl.resolve_shot(space, Vector3.ZERO, Vector3.BACK), HitPipeline.HitResult.MISSED)
+	assert_signal_emit_count(ctrl, "shot_impacted", 1, "Hitting nothing emits no impact.")
+	assert_false(ctrl.last_impacts[0].hit)
+
+
+func test_spread_is_deterministic_with_seeded_rng() -> void:
+	var a := RandomNumberGenerator.new()
+	a.seed = 42
+	var b := RandomNumberGenerator.new()
+	b.seed = 42
+	var first := WeaponController.spread_direction(Vector3.FORWARD, 5.0, a)
+	var second := WeaponController.spread_direction(Vector3.FORWARD, 5.0, b)
+	assert_eq(first, second)
+	assert_lt(rad_to_deg(first.angle_to(Vector3.FORWARD)), 5.001)
+
+
+func _npc_auto_scenario(mode: WeaponDefinition.FireMode) -> Array:
+	var s := _npc_weapon_scenario(10.0)
+	var wc: WeaponComponent = s[1]
+	var d := _def()
+	d.fire_mode = mode
+	d.burst_count = 4
+	d.magazine_size = 20
+	d.shot_interval = 0.1
+	wc.equip_weapon(d)
+	return s
+
+
+func test_npc_full_auto_fires_bursts_at_weapon_rate() -> void:
+	var s := _npc_auto_scenario(WeaponDefinition.FireMode.FULL_AUTO)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	module.auto_burst_shots = 3
+	watch_signals(module)
+	module._process(module.decision_interval + 0.01)
+	assert_signal_emit_count(module, "request_shot", 1)
+	for i in 4:
+		wc._process(0.1)
+		module._process(0.1)
+	assert_signal_emit_count(module, "request_shot", 3, "Burst of three at the 0.1 s shot interval.")
+	assert_eq(module._burst_left, 0)
+
+
+func test_npc_burst_weapon_uses_burst_count() -> void:
+	var s := _npc_auto_scenario(WeaponDefinition.FireMode.BURST)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	watch_signals(module)
+	module._process(module.decision_interval + 0.01)
+	for i in 4:
+		wc._process(0.1)
+		module._process(0.1)
+	assert_signal_emit_count(module, "request_shot", 4, "The burst completes before the next decision.")
+
+
+func test_npc_burst_stops_when_combat_ends() -> void:
+	var s := _npc_auto_scenario(WeaponDefinition.FireMode.FULL_AUTO)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	var npc: NPCComponent = s[2]
+	module.auto_burst_shots = 10
+	watch_signals(module)
+	module._process(module.decision_interval + 0.01)
+	npc.in_combat = false
+	for i in 5:
+		wc._process(0.1)
+		module._process(0.1)
+	assert_signal_emit_count(module, "request_shot", 1)
+
+
+func test_npc_resolve_shot_uses_weapon_context() -> void:
+	var s := _npc_weapon_scenario(10.0)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	var d := _def()
+	d.pellets_per_shot = 3
+	wc.equip_weapon(d)
+	module.accuracy_spread_multiplier = 0.0
+	module.suppression_spread = 0.0
+	var t := _hurtbox_target("npc_resolve_target", Vector3(0, 0, -6))
+	add_child_autofree(t[0])
+	await get_tree().physics_frame
+	var space := get_viewport().world_3d.direct_space_state
+	assert_eq(module.resolve_shot(space, Vector3.ZERO, Vector3.FORWARD), HitPipeline.HitResult.MISSED, "Nothing fired yet.")
+	module._process(module.decision_interval + 0.01)
+	assert_eq(module.resolve_shot(space, Vector3.ZERO, Vector3.FORWARD), HitPipeline.HitResult.LANDED)
+	assert_eq(t[1].size(), 3, "One hit per pellet.")
+	assert_eq(module.last_impacts.size(), 3)
+	if not t[1].is_empty(): assert_lt(t[1][0].damage_effects[&"ballistic"], 10.0, "Condition wear scales NPC damage too.")

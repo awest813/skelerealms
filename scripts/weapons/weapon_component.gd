@@ -251,6 +251,20 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 	return amount
 
 
+## Snapshot of everything needed to resolve and present a shot of
+## [param definition], independent of later swaps or unequips. This is the
+## shape of [member last_shot] and of the context
+## [method WeaponController.resolve_shot_rays] consumes.
+func describe_shot(definition: WeaponDefinition, action: CombatAction, damage_scale: float) -> Dictionary:
+	return {"action": action, "weapon_id": definition.id, "damage_scale": damage_scale,
+		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
+		"pellets": maxi(definition.pellets_per_shot, 1),
+		"falloff_start": definition.falloff_start, "falloff_end": definition.falloff_end,
+		"falloff_min": definition.falloff_min_multiplier,
+		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
+		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}
+
+
 ## Seconds until the shot interval allows the next shot (0 when ready).
 func get_shot_cooldown() -> float:
 	return maxf(_shot_cooldown, 0.0)
@@ -308,11 +322,7 @@ func try_fire() -> FireResult:
 	# Bank at most one interval of overshoot so a long frame can owe one extra
 	# shot but never a stream of them.
 	_shot_cooldown = definition.shot_interval + maxf(minf(_shot_cooldown, 0.0), -definition.shot_interval)
-	last_shot = {"action": action, "weapon_id": definition.id, "damage_scale": definition.condition_damage_scale(condition),
-		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
-		"pellets": maxi(definition.pellets_per_shot, 1),
-		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
-		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}
+	last_shot = describe_shot(definition, action, definition.condition_damage_scale(condition))
 	_persist_item_state()
 	dirty = true
 	var released_condition := condition

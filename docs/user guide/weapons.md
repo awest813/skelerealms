@@ -64,6 +64,8 @@ Create a `WeaponDefinition` resource (`.tres`) and fill in:
 | | `burst_count` | Shots per burst. |
 | Handling | `spread`, `ads_spread` | Degrees, hip and aimed. |
 | | `recoil` | Game-side impulse; the controller accumulates it into spread. A shot's own kick only widens the shots after it. |
+| Range | `falloff_start`, `falloff_end` | Damage falls off linearly between these distances. `falloff_end = 0` disables. |
+| | `falloff_min_multiplier` | Damage multiplier at and beyond `falloff_end`. |
 | | `pellets_per_shot` | Rays per shot (shotguns). Each pellet rolls its own spread and deals the action's full damage; one round is consumed per shot. |
 | | `ads_time`, `equip_time` | Seconds. |
 | Condition | `max_condition` | `0` disables durability. |
@@ -201,6 +203,15 @@ ends the hold; the player pulls again to resume. A burst never continues across 
 reload. Set `controller.rng` to a seeded `RandomNumberGenerator` for deterministic
 spread in replays and tests.
 
+### Impacts
+
+`resolve_shot()` stores one dictionary per ray in `controller.last_impacts` and
+emits `shot_impacted(impact)` for each ray that struck something, target or wall:
+`{result, hit, position, normal, collider, distance, pellet}`. Use it for decals,
+impact particles and hit markers (`result == LANDED`). Range falloff and condition
+scaling are applied per ray. `WeaponController.resolve_shot_rays()` is the static
+form for custom shooters.
+
 ### What stops a shot
 
 `HitPipeline.resolve_hitscan()` (and `CombatProjectile`) ignore colliders that
@@ -232,6 +243,13 @@ func _on_npc_los_blocked(target_ref: StringName) -> void:
     pass
 ```
 
+Call `module.resolve_shot(space, muzzle, direction, exclusions)` from the
+`request_shot` handler to resolve with the weapon's pellets, condition and falloff
+plus NPC inaccuracy; it fills `module.last_impacts` like the player controller.
+`FULL_AUTO` weapons fire `auto_burst_shots` per decision and `BURST` weapons their
+`burst_count`, released at the weapon's `shot_interval`. A dead target, combat
+ending or suppression cuts a burst short.
+
 Module exports:
 
 | Export | Default | Purpose |
@@ -243,6 +261,10 @@ Module exports:
 | `los_collision_mask` | all layers | What counts as cover. |
 | `suppression_decay` | `1.0` | Suppression lost per second, including outside combat. |
 | `suppression_hold_threshold` | `1.0` | At or above this value the NPC holds fire. `0` disables the hold. |
+| `auto_burst_shots` | `3` | Shots per decision for `FULL_AUTO` weapons. |
+| `accuracy_spread_multiplier` | `1.5` | Multiplier on hip spread in `resolve_shot()`. |
+| `suppression_spread` | `2.0` | Extra spread (degrees) per unit of suppression. |
+| `shot_collision_mask` | all layers | Layers `resolve_shot()` rays can hit. |
 
 Raise suppression from nearby fire or scripted events:
 

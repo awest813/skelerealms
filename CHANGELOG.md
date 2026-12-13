@@ -22,7 +22,16 @@
   shooter's own hurtboxes and bodies that own hurtboxes, instead of stopping dead
   on them. `resolve_hitscan()` takes an optional `collision_mask`; projectiles
   take a `damage_scale` (weapon condition).
-- NPCs reload when empty even while suppressed or out of range.
+- NPCs reload when empty even while suppressed or out of range, fire automatic
+  weapons in bursts at the weapon's rate (`auto_burst_shots`, `burst_count`), and
+  can resolve shots through `WeaponCombatModule.resolve_shot()` with pellets,
+  condition, falloff and NPC inaccuracy (`accuracy_spread_multiplier`,
+  `suppression_spread`).
+- Added range falloff (`falloff_start`, `falloff_end`, `falloff_min_multiplier`).
+- `WeaponController.resolve_shot()` reports per-ray impacts (`last_impacts`,
+  `shot_impacted`) with position, normal and collider for decals and hit markers;
+  `resolve_shot_rays()`, `spread_direction()` and `best_result()` are static
+  helpers shared with NPCs.
 - `WeaponComponent.get_shot_cooldown()` / `is_reloading()` accessors; removed the
   unused `_wear_condition()`.
 

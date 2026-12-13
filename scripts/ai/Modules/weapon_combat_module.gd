@@ -29,6 +29,20 @@ extends AIModule
 @export var suppression_decay: float = 1.0
 ## Suppression at or above this value holds fire. 0 disables the hold.
 @export var suppression_hold_threshold: float = 1.0
+## Shots per trigger pull for FULL_AUTO weapons. BURST weapons use their own
+## [member WeaponDefinition.burst_count]. Follow-up shots release at the
+## weapon's shot interval, not the decision interval.
+@export var auto_burst_shots: int = 3
+## Multiplier on the weapon's hip spread for NPC shots resolved through
+## [method resolve_shot]. Above 1 makes NPCs miss more; 0 is perfect aim.
+@export var accuracy_spread_multiplier: float = 1.5
+## Extra spread (degrees) per unit of current suppression: pinned shooters are
+## less accurate.
+@export var suppression_spread: float = 2.0
+## Physics layers NPC shot rays can hit.
+@export_flags_3d_physics var shot_collision_mask: int = 0xFFFFFFFF
+## Optional RNG for NPC spread (deterministic replays/tests).
+var rng: RandomNumberGenerator = null
 
 ## Emitted when the NPC releases a shot; the consumer resolves the hit.
 signal request_shot(action: CombatAction, target_ref: StringName)
@@ -37,6 +51,13 @@ signal request_shot(action: CombatAction, target_ref: StringName)
 signal line_of_sight_blocked(target_ref: StringName)
 
 var _decision_timer: float = 0.0
+## Follow-up shots left in the current burst and the target they are aimed at.
+var _burst_left: int = 0
+var _burst_target: StringName = &""
+## Context of the last released shot, consumed by [method resolve_shot].
+var last_shot: Dictionary = {}
+## Per-ray impacts of the last [method resolve_shot] call.
+var last_impacts: Array[Dictionary] = []
 var _weapon: WeaponComponent
 ## Current suppression; incoming fire (or scripted events) raises it, time
 ## lowers it. At [member suppression_hold_threshold] the NPC stops firing.
@@ -55,8 +76,13 @@ func _process(delta: float) -> void:
 	if suppression > 0.0 and suppression_decay > 0.0:
 		suppression = maxf(suppression - suppression_decay * delta, 0.0)
 	if not is_instance_valid(_npc) or not _npc.in_combat or not is_instance_valid(_npc.parent_entity):
+		_burst_left = 0
 		return
 	if not is_instance_valid(_weapon) or _weapon.equipped == null or not _weapon._owner_available():
+		_burst_left = 0
+		return
+	if _burst_left > 0:
+		_continue_burst()
 		return
 	_decision_timer += delta
 	if _decision_timer < maxf(0.05, decision_interval if is_finite(decision_interval) else 0.3):
@@ -104,10 +130,51 @@ func _decide() -> void:
 		line_of_sight_blocked.emit(target_ref)
 		return
 
-	if _weapon.can_fire():
-		var result := _weapon.try_fire()
-		if result == WeaponComponent.FireResult.FIRED:
-			if not _weapon.last_shot.is_empty(): request_shot.emit(_weapon.last_shot.action, target_ref)
+	if _weapon.can_fire() and _fire(target_ref):
+		match _weapon.equipped.fire_mode:
+			WeaponDefinition.FireMode.FULL_AUTO:
+				_burst_left = maxi(auto_burst_shots, 1) - 1
+			WeaponDefinition.FireMode.BURST:
+				_burst_left = maxi(_weapon.equipped.burst_count, 1) - 1
+		_burst_target = target_ref
+
+
+func _fire(target_ref: StringName) -> bool:
+	if _weapon.try_fire() != WeaponComponent.FireResult.FIRED or _weapon.last_shot.is_empty():
+		return false
+	last_shot = _weapon.last_shot.duplicate()
+	request_shot.emit(last_shot.action, target_ref)
+	return true
+
+
+## Release the rest of a burst at the weapon's own rate. A dead or lost target,
+## suppression, or an empty/broken weapon ends it early.
+func _continue_burst() -> void:
+	var target := SKEntityManager.instance.get_entity(_burst_target) if SKEntityManager.instance else null
+	var vitals := target.get_node_or_null("VitalsComponent") as VitalsComponent if target else null
+	if target == null or (vitals and vitals.is_dead) or (suppression_hold_threshold > 0.0 and suppression >= suppression_hold_threshold):
+		_burst_left = 0
+		return
+	if _weapon.get_shot_cooldown() > 0.0:
+		return
+	if not _weapon.can_fire() or not _fire(_burst_target):
+		_burst_left = 0
+		return
+	_burst_left -= 1
+
+
+## Resolve the last released shot (call from a [signal request_shot] handler)
+## from [param from] toward [param direction], applying NPC accuracy, the
+## weapon's pellets, condition and range falloff. Per-ray impacts are stored in
+## [member last_impacts]. Returns the best [enum HitPipeline.HitResult].
+func resolve_shot(space_state: PhysicsDirectSpaceState3D, from: Vector3, direction: Vector3,
+		exclude: Array[RID] = []) -> HitPipeline.HitResult:
+	last_impacts = []
+	if last_shot.is_empty():
+		return HitPipeline.HitResult.MISSED
+	var spread := float(last_shot.spread) * maxf(accuracy_spread_multiplier, 0.0) + maxf(suppression_spread, 0.0) * suppression
+	last_impacts = WeaponController.resolve_shot_rays(space_state, from, direction, exclude, last_shot, spread, rng, shot_collision_mask)
+	return WeaponController.best_result(last_impacts)
 
 
 ## Whether the NPC has a clear physics ray to [param target]. Returns true when
