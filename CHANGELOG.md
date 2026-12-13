@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Gun combat audit
+
+- Automatic fire now holds `shot_interval` at any frame rate: cooldown overshoot
+  carries into the next shot (at most one owed shot after a hitch) and fast
+  weapons may release several shots per frame. Previously the rate rounded up to
+  whole frames (0.1 s at 60 fps fired every 0.117 s).
+- A shot's spread no longer includes its own recoil (first-shot accuracy), and
+  accumulated recoil is capped by `WeaponController.max_recoil`.
+- Automatic/burst pulls on an empty weapon now click (`dry_fire`) and auto-reload
+  like semi-auto; running dry ends the hold, so bursts no longer resume after a
+  reload.
+- Semi/single pulls made just before the shot interval ends are buffered
+  (`trigger_buffer_time`) instead of dropped. Optional
+  `interrupt_reload_to_fire`.
+- Added `WeaponDefinition.pellets_per_shot` (shotguns) and a seedable
+  `WeaponController.rng` for spread.
+- Hitscan and `CombatProjectile` pass through trigger/perception areas, the
+  shooter's own hurtboxes and bodies that own hurtboxes, instead of stopping dead
+  on them. `resolve_hitscan()` takes an optional `collision_mask`; projectiles
+  take a `damage_scale` (weapon condition).
+- NPCs reload when empty even while suppressed or out of range.
+- `WeaponComponent.get_shot_cooldown()` / `is_reloading()` accessors; removed the
+  unused `_wear_condition()`.
+
 ## 1.6.0 — 2026-11-20
 
 - Added optional ship module definitions, four-slot power/mass fitting, persistent

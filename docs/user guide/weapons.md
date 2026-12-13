@@ -60,10 +60,11 @@ Create a `WeaponDefinition` resource (`.tres`) and fill in:
 | | `magazine_size` | Rounds in the magazine, not counting the chambered round. `0` means single-shot. |
 | | `reload_time` | Seconds per reload. |
 | Fire mode | `fire_mode` | `SINGLE`, `SEMI_AUTO`, `FULL_AUTO`, `BURST`. |
-| | `shot_interval` | Minimum seconds between shots. |
+| | `shot_interval` | Seconds between shots. Held automatic fire keeps this rate at any frame rate (several shots can release in one long frame). |
 | | `burst_count` | Shots per burst. |
 | Handling | `spread`, `ads_spread` | Degrees, hip and aimed. |
-| | `recoil` | Game-side impulse; the controller accumulates it into spread. |
+| | `recoil` | Game-side impulse; the controller accumulates it into spread. A shot's own kick only widens the shots after it. |
+| | `pellets_per_shot` | Rays per shot (shotguns). Each pellet rolls its own spread and deals the action's full damage; one round is consumed per shot. |
 | | `ads_time`, `equip_time` | Seconds. |
 | Condition | `max_condition` | `0` disables durability. |
 | | `condition_wear_per_shot` | Condition lost per shot. |
@@ -182,6 +183,32 @@ The bridge emits presentation signals and feeds the muzzle transform plus shoote
 RIDs into `WeaponController.resolve_shot()`. Do not call `resolve_shot()` inside
 `try_fire()`: the shot is already consumed and the controller applies spread and
 condition scaling at resolution time.
+
+### Trigger feel
+
+`WeaponController` exports:
+
+| Export | Default | Purpose |
+|---|---|---|
+| `auto_reload` | `true` | A dry pull starts a reload. |
+| `recoil_recovery_rate` | `6.0` | Recoil units recovered per second. |
+| `max_recoil` | `10.0` | Cap on accumulated recoil spread (degrees). `0` disables. |
+| `trigger_buffer_time` | `0.1` | A semi/single pull this close to the end of the shot interval fires as soon as it can instead of being dropped. `0` disables. |
+| `interrupt_reload_to_fire` | `false` | Pulling during a reload with a round chambered cancels the reload and fires. |
+
+Automatic and burst fire that runs dry clicks once (`dry_fire`), auto-reloads and
+ends the hold; the player pulls again to resume. A burst never continues across a
+reload. Set `controller.rng` to a seeded `RandomNumberGenerator` for deterministic
+spread in replays and tests.
+
+### What stops a shot
+
+`HitPipeline.resolve_hitscan()` (and `CombatProjectile`) ignore colliders that
+should not absorb a bullet: areas that are neither hurtboxes nor damageable
+(triggers, perception volumes, interaction zones), the shooter's own hurtboxes,
+and physics bodies with no `damage()` method that own hurtboxes (so hurtboxes
+inside a puppet's movement capsule are reachable). Walls and other bodies still
+stop the ray. `resolve_hitscan()` also takes an optional `collision_mask`.
 
 Muzzle convention: the bridge aims along the muzzle marker's local `-Z`. Point the
 marker forward.

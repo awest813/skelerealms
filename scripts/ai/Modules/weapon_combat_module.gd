@@ -87,16 +87,17 @@ func _decide() -> void:
 	if vitals and vitals.is_dead:
 		_npc.end_combat()
 		return
+	# Reload priority when the weapon is empty. Reloading does not need range
+	# or a clear head: a pinned-down or distant NPC uses the lull to reload.
+	if _weapon.equipped.uses_ammo() and _weapon.get_ready_ammo() == 0:
+		if _weapon.get_reserve_ammo() > 0:
+			_weapon.start_reload()
+		return
+
 	var dist := _npc.parent_entity.position.distance_to(target.position)
 	if not is_finite(dist) or not is_finite(engage_range) or dist > minf(engage_range, _weapon.equipped.attack_action.hitscan_range):
 		return
 	if suppression_hold_threshold > 0.0 and suppression >= suppression_hold_threshold:
-		return
-
-	# Reload priority when the weapon is empty.
-	if _weapon.equipped.uses_ammo() and _weapon.get_ready_ammo() == 0:
-		if _weapon.get_reserve_ammo() > 0:
-			_weapon.start_reload()
 		return
 
 	if require_line_of_sight and not has_line_of_sight(target):

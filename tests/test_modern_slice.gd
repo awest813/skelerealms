@@ -68,15 +68,17 @@ func test_loadout_uses_two_owned_items_with_separate_calibers() -> void:
 
 func test_held_automatic_fire_and_release_consume_only_committed_rounds() -> void:
 	game.attack()
+	# 0.4 s held at a 0.09 s interval releases shots at t = 0, .09, .18, .27
+	# and .36: the rate of fire is not quantized to the 0.2 s test frames.
 	for i in 2:
 		game._weapon()._process(0.2)
 		game.controller._process(0.2)
-	assert_eq(game._weapon().get_ready_ammo(), 28)
+	assert_eq(game._weapon().get_ready_ammo(), 26)
 	game.controller.release_trigger()
 	game._weapon()._process(1)
 	game.controller._process(1)
-	assert_eq(game._weapon().get_ready_ammo(), 28)
-	assert_almost_eq(game._weapon().condition, 99.88, 0.0001)
+	assert_eq(game._weapon().get_ready_ammo(), 26)
+	assert_almost_eq(game._weapon().condition, 99.8, 0.0001)
 
 func test_burst_mode_fires_three_and_requires_a_new_pull() -> void:
 	game.toggle_fire_mode()

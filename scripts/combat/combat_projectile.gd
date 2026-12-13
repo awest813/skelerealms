@@ -13,6 +13,8 @@ signal expired
 var action:CombatAction
 var offender:String = ""
 var source_weapon:StringName = &""
+## Damage multiplier applied on impact (e.g. the firing weapon's condition).
+var damage_scale:float = 1.0
 var exclusions:Array[RID] = []
 var velocity:Vector3
 var _remaining:float = 0.0
@@ -20,12 +22,14 @@ var _distance:float = 0.0
 var _launched:bool = false
 
 func launch(definition:CombatAction, shooter:String, direction:Vector3,
-	ignore:Array[RID] = [], weapon:StringName = &"") -> bool:
+	ignore:Array[RID] = [], weapon:StringName = &"", scale:float = 1.0) -> bool:
+	if not is_finite(scale) or scale < 0: return false
 	if _launched or definition == null or not definition.validate().is_empty() or not direction.is_finite() or direction.is_zero_approx(): return false
 	if not is_finite(speed) or speed <= 0 or not is_finite(lifetime) or lifetime <= 0 or not is_finite(gravity): return false
 	action = definition.duplicate(true)
 	offender = shooter
 	source_weapon = weapon
+	damage_scale = scale
 	exclusions.assign(ignore)
 	velocity = direction.normalized() * speed
 	_remaining = lifetime
@@ -42,13 +46,13 @@ func _physics_process(delta:float) -> void:
 	var from := global_position
 	var destination := from + step
 	if not step.is_zero_approx():
-		var query := PhysicsRayQueryParameters3D.create(from, destination, collision_mask, exclusions)
-		query.collide_with_areas = true
-		var collision := get_world_3d().direct_space_state.intersect_ray(query)
+		# Triggers, perception volumes and the shooter's own hurtboxes do not
+		# stop the projectile (same rules as hitscan).
+		var collision := HitPipeline.cast_shot_ray(get_world_3d().direct_space_state, from, destination, exclusions, collision_mask, offender)
 		if not collision.is_empty():
 			_launched = false
 			global_position = collision.position
-			var result := HitPipeline.resolve_collision(collision.collider, action, offender, source_weapon)
+			var result := HitPipeline.resolve_collision(collision.collider, action, offender, source_weapon, damage_scale)
 			impacted.emit(result, global_position)
 			queue_free()
 			return

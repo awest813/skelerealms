@@ -106,6 +106,10 @@ static func resolve_hit(
 ## [param offender_name]: the attacker's entity name.
 ## [param source_weapon]: weapon identifier.
 ## [param exclude]: RIDs to exclude from the ray (e.g. the shooter).
+## [param collision_mask]: physics layers the ray can hit.
+## [br]Trigger volumes and other non-damageable areas, the shooter's own
+## hurtboxes, and bodies that carry their own hurtboxes do not stop the ray (see
+## [method is_shot_pass_through]); it continues to whatever is behind them.
 static func resolve_hitscan(
 	space_state:PhysicsDirectSpaceState3D,
 	from:Vector3,
@@ -115,19 +119,65 @@ static func resolve_hitscan(
 	source_weapon:StringName = &"",
 	exclude:Array[RID] = [],
 	damage_scale:float = 1.0,
+	collision_mask:int = 0xFFFFFFFF,
 ) -> HitResult:
-	if action == null or not action.validate().is_empty() or not from.is_finite() or not direction.is_finite() or not is_finite(damage_scale) or damage_scale < 0.0 or direction.is_zero_approx():
+	if space_state == null or action == null or not action.validate().is_empty() or not from.is_finite() or not direction.is_finite() or not is_finite(damage_scale) or damage_scale < 0.0 or direction.is_zero_approx():
 		return HitResult.MISSED
 	var to := from + direction.normalized() * action.hitscan_range
-	var query := PhysicsRayQueryParameters3D.create(from, to)
-	query.exclude = exclude
-	query.collide_with_areas = true
-	var result := space_state.intersect_ray(query)
-
+	var result := cast_shot_ray(space_state, from, to, exclude, collision_mask, offender_name)
 	if result.is_empty():
 		return HitResult.MISSED
-
 	return resolve_collision(result.get("collider"), action, offender_name, source_weapon, damage_scale)
+
+
+## Maximum colliders a single shot ray may pass through before it gives up.
+const MAX_PASS_THROUGH := 16
+
+
+## Cast a shot ray from [param from] to [param to], skipping colliders that
+## should not stop a shot (see [method is_shot_pass_through]). Returns the
+## intersect_ray dictionary of the first stopping collider, or an empty one.
+static func cast_shot_ray(space_state:PhysicsDirectSpaceState3D, from:Vector3, to:Vector3,
+	exclude:Array[RID] = [], collision_mask:int = 0xFFFFFFFF, offender_name:String = "") -> Dictionary:
+	if space_state == null:
+		return {}
+	var excluded:Array[RID] = exclude.duplicate()
+	for i in MAX_PASS_THROUGH:
+		var query := PhysicsRayQueryParameters3D.create(from, to, collision_mask, excluded)
+		query.collide_with_areas = true
+		query.collide_with_bodies = true
+		var hit := space_state.intersect_ray(query)
+		if hit.is_empty() or not is_shot_pass_through(hit.get("collider"), offender_name):
+			return hit
+		excluded.append(hit.get("rid"))
+	return {}
+
+
+## Whether a shot should continue through [param collider] instead of stopping:
+## [br]- areas that are neither hurtboxes nor damageable (triggers, perception
+##   volumes, hitboxes, interaction zones);
+## [br]- the shooter's own hurtboxes;
+## [br]- physics bodies with no [code]damage[/code] method that own hurtboxes,
+##   so the hurtboxes inside a puppet's movement capsule are reachable.
+static func is_shot_pass_through(collider:Object, offender_name:String = "") -> bool:
+	if not is_instance_valid(collider):
+		return false
+	if collider is SKHurtbox:
+		return offender_name != "" and (collider as SKHurtbox).owner_entity_ref == StringName(offender_name)
+	if collider.has_method("damage"):
+		return false
+	if collider is Area3D:
+		return true
+	if collider is PhysicsBody3D:
+		return _owns_hurtbox(collider as Node)
+	return false
+
+
+static func _owns_hurtbox(node:Node) -> bool:
+	for child in node.get_children():
+		if child is SKHurtbox or _owns_hurtbox(child):
+			return true
+	return false
 
 
 ## Deliver a projectile/sweep collision through the same block, resistance,

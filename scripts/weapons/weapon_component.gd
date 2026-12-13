@@ -119,7 +119,12 @@ func get_reserve_ammo() -> int:
 func _process(delta: float) -> void:
 	if not is_finite(delta) or delta < 0: return
 	if _shot_cooldown > 0.0:
-		_shot_cooldown = maxf(_shot_cooldown - delta, 0.0)
+		# Keep the overshoot past zero for one frame so the next shot can bank
+		# it: rate of fire then matches shot_interval instead of rounding up to
+		# whole frames. An idle frame drops the carry.
+		_shot_cooldown -= delta
+	elif _shot_cooldown < 0.0:
+		_shot_cooldown = 0.0
 	match _state:
 		WeaponState.EQUIPPING:
 			_equip_timer -= delta
@@ -246,10 +251,20 @@ func add_ammo(amount: int, ammo_type: StringName = &"") -> int:
 	return amount
 
 
+## Seconds until the shot interval allows the next shot (0 when ready).
+func get_shot_cooldown() -> float:
+	return maxf(_shot_cooldown, 0.0)
+
+
+## Whether a reload is in progress.
+func is_reloading() -> bool:
+	return _state == WeaponState.RELOADING
+
+
 ## Whether a shot can be released right now.
 func can_fire() -> bool:
 	if not _owner_available() or _firing or equipped == null or not equipped.validate().is_empty(): return false
-	if equipped == null or _state != WeaponState.READY or _shot_cooldown > 0.0:
+	if _state != WeaponState.READY or _shot_cooldown > 0.0:
 		return false
 	if equipped.uses_condition() and condition <= 0.0:
 		return false
@@ -290,9 +305,12 @@ func try_fire() -> FireResult:
 	var action := definition.attack_action.duplicate(true) as CombatAction
 	_firing = true
 	if definition.uses_condition(): condition = maxf(0, condition - definition.condition_wear_per_shot)
-	_shot_cooldown = definition.shot_interval
+	# Bank at most one interval of overshoot so a long frame can owe one extra
+	# shot but never a stream of them.
+	_shot_cooldown = definition.shot_interval + maxf(minf(_shot_cooldown, 0.0), -definition.shot_interval)
 	last_shot = {"action": action, "weapon_id": definition.id, "damage_scale": definition.condition_damage_scale(condition),
 		"spread": definition.spread, "ads_spread": definition.ads_spread, "recoil": definition.recoil,
+		"pellets": maxi(definition.pellets_per_shot, 1),
 		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",
 		"fire_animation": definition.fire_animation, "fire_sound": definition.fire_sound}
 	_persist_item_state()
@@ -411,15 +429,6 @@ func build_shot_packet(offender: String) -> DamagePacket:
 		for key in packet.damage_effects:
 			packet.damage_effects[key] *= scale
 	return packet
-
-
-func _wear_condition() -> void:
-	if equipped == null or not equipped.uses_condition():
-		return
-	condition = maxf(condition - equipped.condition_wear_per_shot, 0.0)
-	condition_changed.emit(condition)
-	if condition <= 0.0:
-		jammed.emit()
 
 
 func get_dependencies() -> Array[String]:

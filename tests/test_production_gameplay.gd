@@ -118,3 +118,24 @@ func test_missing_crouch_shape_keeps_actor_collision_enabled() -> void:
 
 func after_each() -> void:
 	await get_tree().process_frame
+
+func test_projectile_applies_damage_scale_and_ignores_triggers() -> void:
+	var body := _target(Vector3(0, 0, -10))
+	var trigger := Area3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = BoxShape3D.new()
+	collision.shape.size = Vector3(3, 3, 3)
+	trigger.add_child(collision)
+	trigger.position = Vector3(0, 0, -5)
+	add_child_autofree(trigger)
+	var projectile := _projectile()
+	projectile.speed = 1000
+	var action := CombatAction.new()
+	action.base_damage[&"piercing"] = 10
+	action.crit_chance = 0
+	assert_false(projectile.launch(action, "archer", Vector3.FORWARD, [], &"", -1.0))
+	assert_true(projectile.launch(action, "archer", Vector3.FORWARD, [], &"bow", 0.5))
+	await get_tree().physics_frame
+	projectile._physics_process(0.02)
+	assert_eq(body.received.size(), 1, "The trigger volume does not stop the arrow.")
+	if not body.received.is_empty(): assert_eq(body.received[0].damage_effects[&"piercing"], 5.0)

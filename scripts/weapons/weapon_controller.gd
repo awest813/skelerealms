@@ -26,6 +26,19 @@ signal reload_finished
 @export var auto_reload: bool = true
 ## Recoil recovery rate (recoil units per second).
 @export var recoil_recovery_rate: float = 6.0
+## Upper bound on accumulated recoil, in spread degrees, so sustained automatic
+## fire settles into a wide but usable cone. 0 or less disables the cap.
+@export var max_recoil: float = 10.0
+## A semi/single pull that lands this close (seconds) before the shot interval
+## elapses is buffered and fires as soon as it can, so fast clicking is not
+## swallowed. 0 disables buffering.
+@export var trigger_buffer_time: float = 0.1
+## Pulling the trigger during a reload with a round still chambered cancels the
+## reload and fires (shell-by-shell / tactical reload feel). Off by default.
+@export var interrupt_reload_to_fire: bool = false
+## Safety cap on shots released in one frame when the rate of fire outpaces
+## the frame rate (automatic/burst catch-up).
+const MAX_SHOTS_PER_FRAME := 8
 
 ## The weapon component this controller drives.
 var weapon_component: WeaponComponent
@@ -41,7 +54,12 @@ var recoil_accumulated: float = 0.0
 var _burst_remaining: int = 0
 ## Latch so semi/single fire once per pull.
 var _semi_latched: bool = false
+## Remaining lifetime of a buffered semi/single pull (0 = nothing buffered).
+var _buffered_pull: float = 0.0
 var _shot_context:Dictionary = {}
+## Optional RNG for spread, so replays and tests can be deterministic. Falls
+## back to the global RNG when null.
+var rng: RandomNumberGenerator = null
 
 
 func _init() -> void:
@@ -82,6 +100,7 @@ func reset_transient() -> void:
 	set_aiming(false)
 	ads_progress = 0
 	recoil_accumulated = 0
+	_buffered_pull = 0.0
 	_shot_context = {}
 
 
@@ -105,24 +124,17 @@ func _process(delta: float) -> void:
 	# Recoil recovery.
 	recoil_accumulated = maxf(recoil_accumulated - recoil_recovery_rate * delta, 0.0)
 
-	# Continuous fire modes never reach _release_shot() when empty because
-	# can_fire() is false, so trigger the auto-reload here as well.
-	if (
-		trigger_held
-		and auto_reload
-		and weapon_component.get_ready_ammo() == 0
-		and weapon_component._state == WeaponComponent.WeaponState.READY
-	):
-		weapon_component.start_reload()
+	# A buffered semi/single pull fires once the interval elapses.
+	if _buffered_pull > 0.0:
+		if weapon_component.get_shot_cooldown() <= 0.0:
+			_buffered_pull = 0.0
+			_release_shot()
+		else:
+			_buffered_pull = maxf(_buffered_pull - delta, 0.0)
 
 	# Continuous fire modes.
 	if trigger_held and (def.fire_mode == WeaponDefinition.FireMode.FULL_AUTO or def.fire_mode == WeaponDefinition.FireMode.BURST):
-		if weapon_component.can_fire():
-			_release_shot()
-			if def.fire_mode == WeaponDefinition.FireMode.BURST:
-				_burst_remaining -= 1
-				if _burst_remaining <= 0:
-					trigger_held = false
+		_continue_fire(def)
 
 
 ## Press the trigger. Single/semi fire once per pull; auto/burst fire while held.
@@ -132,19 +144,42 @@ func pull_trigger() -> void:
 	var def := weapon_component.equipped
 	_semi_latched = true
 	trigger_held = true
+	if interrupt_reload_to_fire and weapon_component.is_reloading() and weapon_component.chambered:
+		weapon_component.cancel_reload()
 	match def.fire_mode:
 		WeaponDefinition.FireMode.SINGLE, WeaponDefinition.FireMode.SEMI_AUTO:
-			_release_shot()
+			var result := _release_shot()
+			var cooldown := weapon_component.get_shot_cooldown() if is_instance_valid(weapon_component) else 0.0
+			if result == WeaponComponent.FireResult.COOLDOWN and cooldown <= trigger_buffer_time:
+				_buffered_pull = trigger_buffer_time
 		WeaponDefinition.FireMode.BURST:
 			_burst_remaining = maxi(def.burst_count, 1)
-			if weapon_component.can_fire():
-				_release_shot()
-				_burst_remaining -= 1
-			if _burst_remaining <= 0:
-				trigger_held = false
+			_continue_fire(def)
 		WeaponDefinition.FireMode.FULL_AUTO:
-			if weapon_component.can_fire():
-				_release_shot()
+			_continue_fire(def)
+
+
+## Release shots for a held automatic/burst trigger until the interval, the
+## burst or the ammunition says stop. Running dry clicks once (and auto-reloads)
+## and ends the hold: the shooter must pull again after reloading.
+func _continue_fire(def: WeaponDefinition) -> void:
+	for i in MAX_SHOTS_PER_FRAME:
+		if not trigger_held or not is_instance_valid(weapon_component) or weapon_component.equipped != def:
+			return
+		var result := _release_shot()
+		match result:
+			WeaponComponent.FireResult.FIRED:
+				if def.fire_mode == WeaponDefinition.FireMode.BURST:
+					_burst_remaining -= 1
+					if _burst_remaining <= 0:
+						trigger_held = false
+						return
+			WeaponComponent.FireResult.EMPTY, WeaponComponent.FireResult.BROKEN:
+				trigger_held = false
+				_burst_remaining = 0
+				return
+			_:
+				return
 
 
 ## Release the trigger; cancels any ongoing burst.
@@ -170,21 +205,26 @@ func compute_spread() -> float:
 	return base + recoil_accumulated if is_finite(base) and is_finite(recoil_accumulated) else 0.0
 
 
-func _release_shot() -> void:
+func _release_shot() -> WeaponComponent.FireResult:
 	var component := weapon_component
-	if not is_instance_valid(component): return
+	if not is_instance_valid(component): return WeaponComponent.FireResult.UNAVAILABLE
 	var result := component.try_fire()
 	match result:
 		WeaponComponent.FireResult.FIRED:
-			if not is_instance_valid(component) or component.last_shot.is_empty(): return
+			if not is_instance_valid(component) or component.last_shot.is_empty(): return result
 			_shot_context = component.last_shot.duplicate(true)
-			recoil_accumulated += float(_shot_context.recoil)
+			# The shot leaves with the recoil built up by earlier shots; its own
+			# kick only affects the shots after it (first-shot accuracy).
 			_shot_context["spread_degrees"] = lerpf(float(_shot_context.spread), float(_shot_context.ads_spread), ads_progress) + recoil_accumulated
+			recoil_accumulated += float(_shot_context.recoil)
+			if max_recoil > 0.0:
+				recoil_accumulated = minf(recoil_accumulated, max_recoil)
 			shot_fired.emit(_shot_context.action)
 		WeaponComponent.FireResult.EMPTY:
 			dry_fire.emit()
 			if auto_reload and is_instance_valid(component):
 				component.start_reload()
+	return result
 
 
 ## Apply the current spread to a direction (random cone). Returns a normalized
@@ -200,14 +240,16 @@ func apply_spread(direction: Vector3, degrees:float = -1.0) -> Vector3:
 		right = dir.cross(Vector3.RIGHT)
 	right = right.normalized()
 	var up := right.cross(dir).normalized()
-	var angle := randf() * TAU
-	var radius := randf() * spread_rad
+	var angle := (rng.randf() if rng else randf()) * TAU
+	var radius := (rng.randf() if rng else randf()) * spread_rad
 	var offset := (right * cos(angle) + up * sin(angle)) * tan(radius)
 	return (dir + offset).normalized()
 
 
 ## Resolve a shot against the physics world through [HitPipeline], applying
-## spread and the weapon's condition damage scale. Returns the hit result.
+## spread and the weapon's condition damage scale. Multi-pellet weapons cast one
+## ray per pellet, each with its own spread; the best outcome is returned
+## (landed > blocked > parried > invincible > missed).
 func resolve_shot(
 	space_state: PhysicsDirectSpaceState3D,
 	from: Vector3,
@@ -215,19 +257,44 @@ func resolve_shot(
 	exclude: Array[RID] = [],
 ) -> HitPipeline.HitResult:
 	if space_state == null: return HitPipeline.HitResult.MISSED
-	if not _shot_context.is_empty():
-		return HitPipeline.resolve_hitscan(space_state, from, apply_spread(direction, _shot_context.spread_degrees),
-			_shot_context.action, _shot_context.offender, _shot_context.weapon_id, exclude, _shot_context.damage_scale)
-	if not is_instance_valid(weapon_component) or weapon_component.equipped == null:
-		return HitPipeline.HitResult.MISSED
-	var def := weapon_component.equipped
-	if def.attack_action == null:
-		return HitPipeline.HitResult.MISSED
+	var action: CombatAction
 	var offender := ""
-	if weapon_component.parent_entity:
-		offender = weapon_component.parent_entity.name
-	var spread_dir := apply_spread(direction)
-	return HitPipeline.resolve_hitscan(
-		space_state, from, spread_dir, def.attack_action,
-		offender, def.id, exclude, weapon_component.get_damage_scale(),
-	)
+	var weapon_id: StringName
+	var damage_scale := 1.0
+	var spread_degrees := -1.0
+	var pellets := 1
+	if not _shot_context.is_empty():
+		action = _shot_context.action
+		offender = _shot_context.offender
+		weapon_id = _shot_context.weapon_id
+		damage_scale = _shot_context.damage_scale
+		spread_degrees = _shot_context.spread_degrees
+		pellets = int(_shot_context.get("pellets", 1))
+	else:
+		if not is_instance_valid(weapon_component) or weapon_component.equipped == null:
+			return HitPipeline.HitResult.MISSED
+		var def := weapon_component.equipped
+		if def.attack_action == null:
+			return HitPipeline.HitResult.MISSED
+		action = def.attack_action
+		if weapon_component.parent_entity:
+			offender = weapon_component.parent_entity.name
+		weapon_id = def.id
+		damage_scale = weapon_component.get_damage_scale()
+		pellets = def.pellets_per_shot
+	var best := HitPipeline.HitResult.MISSED
+	for i in clampi(pellets, 1, 64):
+		var result := HitPipeline.resolve_hitscan(space_state, from, apply_spread(direction, spread_degrees),
+			action, offender, weapon_id, exclude, damage_scale)
+		if _RESULT_RANK[result] > _RESULT_RANK[best]:
+			best = result
+	return best
+
+
+const _RESULT_RANK := {
+	HitPipeline.HitResult.MISSED: 0,
+	HitPipeline.HitResult.INVINCIBLE: 1,
+	HitPipeline.HitResult.PARRIED: 2,
+	HitPipeline.HitResult.BLOCKED: 3,
+	HitPipeline.HitResult.LANDED: 4,
+}

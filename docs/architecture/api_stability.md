@@ -92,7 +92,8 @@ If a method or class is not listed below, treat it as **Internal**.
 ### Combat
 
 - `HitPipeline` — `resolve_hit`, `resolve_hitscan` (including the optional
-  `damage_scale` argument), and the `HitResult` enum.
+  `damage_scale` and `collision_mask` arguments), `cast_shot_ray`,
+  `is_shot_pass_through`, and the `HitResult` enum.
 
 ### Save schema
 

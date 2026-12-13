@@ -1152,3 +1152,299 @@ func test_combat_loop_save_restore() -> void:
 	assert_eq(fresh_wc.magazine_ammo, saved_weapon["magazine_ammo"])
 	assert_eq(fresh_wc.get_reserve_ammo(), 9)
 	assert_eq(fresh_wc.condition, 42.0)
+
+
+# ── Gun combat polish: rate of fire, recoil, trigger feel ────────────────
+
+
+func _auto_def(interval: float, mag: int) -> WeaponDefinition:
+	var d := _def()
+	d.fire_mode = WeaponDefinition.FireMode.FULL_AUTO
+	d.shot_interval = interval
+	d.magazine_size = mag
+	d.condition_wear_per_shot = 0.0
+	return d
+
+
+func test_full_auto_rate_of_fire_is_not_frame_quantized() -> void:
+	# 0.1 s interval at 60 fps used to round up to 7 frames (0.1167 s).
+	var wc := _make_weapon("w_rof")
+	wc.equip_weapon(_auto_def(0.1, 200))
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	for i in 120:
+		_tick(wc, ctrl, 1.0 / 60.0)
+	var shots: int = get_signal_emit_count(ctrl, "shot_fired")
+	assert_between(shots, 20, 21, "2 s of fire at 10 rounds/s plus the opening shot.")
+
+
+func test_full_auto_catches_up_when_faster_than_frame_rate() -> void:
+	var wc := _make_weapon("w_rof_fast")
+	wc.equip_weapon(_auto_def(0.01, 200))
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	for i in 10:
+		_tick(wc, ctrl, 0.03)
+	var shots: int = get_signal_emit_count(ctrl, "shot_fired")
+	assert_gt(shots, 20, "Several shots release per frame at 6000 rpm / 33 fps.")
+	assert_lt(shots, 40)
+
+
+func test_cooldown_carry_never_banks_more_than_one_shot() -> void:
+	var wc := _make_weapon("w_carry")
+	wc.equip_weapon(_auto_def(0.1, 50))
+	assert_eq(wc.try_fire(), WeaponComponent.FireResult.FIRED)
+	wc._process(5.0) # Long hitch.
+	assert_eq(wc.try_fire(), WeaponComponent.FireResult.FIRED)
+	assert_eq(wc.try_fire(), WeaponComponent.FireResult.FIRED, "One owed shot after a hitch.")
+	assert_eq(wc.try_fire(), WeaponComponent.FireResult.COOLDOWN, "Never a stream.")
+	wc._process(0.0)
+	assert_eq(wc.get_shot_cooldown(), 0.1)
+
+
+func test_first_shot_spread_excludes_its_own_recoil() -> void:
+	var wc := _make_weapon("w_first_shot")
+	var d := _def()
+	d.recoil = 3.0
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	ctrl.pull_trigger()
+	assert_almost_eq(float(ctrl._shot_context.spread_degrees), 2.0, 0.001, "First shot uses hip spread only.")
+	assert_almost_eq(ctrl.compute_spread(), 5.0, 0.001, "Its kick affects the next shot.")
+
+
+func test_recoil_is_capped() -> void:
+	var d := _auto_def(0.01, 200)
+	d.recoil = 2.0
+	var wc := _make_weapon("w_recoil_cap")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	ctrl.max_recoil = 6.0
+	ctrl.recoil_recovery_rate = 0.0
+	ctrl.pull_trigger()
+	for i in 20:
+		_tick(wc, ctrl, 0.02)
+	assert_eq(ctrl.recoil_accumulated, 6.0)
+
+
+func test_full_auto_pull_on_empty_clicks_and_reloads() -> void:
+	var wc := _make_weapon("w_auto_empty")
+	wc.equip_weapon(_auto_def(0.1, 3), false)
+	wc.add_ammo(10)
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	assert_signal_emit_count(ctrl, "dry_fire", 1)
+	assert_true(wc.is_reloading(), "Auto reload starts from the dry pull.")
+	assert_false(ctrl.trigger_held)
+
+
+func test_full_auto_running_dry_ends_the_hold() -> void:
+	var wc := _make_weapon("w_auto_dry")
+	wc.equip_weapon(_auto_def(0.1, 1))
+	wc.add_ammo(10)
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	for i in 40:
+		_tick(wc, ctrl, 0.1)
+	assert_signal_emit_count(ctrl, "shot_fired", 2, "Mag 1 + chamber; no fire resumes after the reload.")
+	assert_signal_emit_count(ctrl, "dry_fire", 1, "One click, not one per frame.")
+	assert_eq(wc.get_ready_ammo(), 1, "Auto reload completed (empty reload: mag fills, one is chambered from it).")
+	ctrl.release_trigger()
+	ctrl.pull_trigger()
+	assert_signal_emit_count(ctrl, "shot_fired", 3, "A fresh pull fires again.")
+
+
+func test_burst_interrupted_by_empty_does_not_resume_after_reload() -> void:
+	var d := _def()
+	d.fire_mode = WeaponDefinition.FireMode.BURST
+	d.burst_count = 3
+	d.magazine_size = 1
+	var wc := _make_weapon("w_burst_dry")
+	wc.equip_weapon(d)
+	wc.add_ammo(10)
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	for i in 30:
+		_tick(wc, ctrl, 0.15)
+	assert_signal_emit_count(ctrl, "shot_fired", 2)
+	assert_false(ctrl.trigger_held)
+
+
+func test_semi_auto_early_click_is_buffered() -> void:
+	var wc := _make_weapon("w_buffer")
+	wc.equip_weapon(_def())
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	ctrl.release_trigger()
+	_tick(wc, ctrl, 0.05)
+	ctrl.pull_trigger() # 0.05 s early: buffered, not swallowed.
+	ctrl.release_trigger()
+	assert_signal_emit_count(ctrl, "shot_fired", 1)
+	_tick(wc, ctrl, 0.06)
+	assert_signal_emit_count(ctrl, "shot_fired", 2)
+	for i in 5:
+		_tick(wc, ctrl, 0.1)
+	assert_signal_emit_count(ctrl, "shot_fired", 2, "A buffered pull fires once.")
+
+
+func test_semi_auto_very_early_click_is_not_buffered() -> void:
+	var d := _def()
+	d.shot_interval = 1.0
+	var wc := _make_weapon("w_no_buffer")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	ctrl.release_trigger()
+	ctrl.pull_trigger()
+	ctrl.release_trigger()
+	for i in 12:
+		_tick(wc, ctrl, 0.1)
+	assert_signal_emit_count(ctrl, "shot_fired", 1)
+
+
+func test_interrupt_reload_to_fire() -> void:
+	var wc := _make_weapon("w_interrupt")
+	wc.equip_weapon(_def())
+	wc.try_fire()
+	_clear_cooldown(wc)
+	wc.add_ammo(5)
+	assert_true(wc.start_reload())
+	var ctrl := _make_controller(wc)
+	watch_signals(ctrl)
+	ctrl.pull_trigger()
+	assert_signal_not_emitted(ctrl, "shot_fired", "Off by default.")
+	ctrl.release_trigger()
+	ctrl.interrupt_reload_to_fire = true
+	ctrl.pull_trigger()
+	assert_signal_emitted(ctrl, "shot_fired")
+	assert_false(wc.is_reloading())
+
+
+# ── Gun combat polish: pellets and hitscan pass-through ──────────────────
+
+
+func _hurtbox_target(id: String, pos: Vector3) -> Array:
+	var target := _make_entity(id)
+	var damageable := DamageableComponent.new()
+	target.add_child(damageable)
+	var captured: Array = []
+	damageable.damaged.connect(func(info): captured.append(info))
+	var hurtbox := SKHurtbox.new()
+	hurtbox.owner_entity_ref = StringName(id)
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2, 2, 2)
+	shape.shape = box
+	hurtbox.add_child(shape)
+	hurtbox.position = pos
+	return [hurtbox, captured]
+
+
+func test_pellets_validate() -> void:
+	var d := _def()
+	d.pellets_per_shot = 0
+	assert_has(d.validate(), "nonpositive_pellets_per_shot")
+
+
+func test_shotgun_resolves_one_ray_per_pellet() -> void:
+	var d := _def()
+	d.pellets_per_shot = 6
+	d.spread = 1.0
+	var wc := _make_weapon("w_shotgun")
+	wc.equip_weapon(d)
+	var ctrl := _make_controller(wc)
+	var t := _hurtbox_target("pellet_target", Vector3(0, 0, -5))
+	add_child_autofree(t[0])
+	await get_tree().physics_frame
+	ctrl.pull_trigger()
+	assert_eq(wc.get_ready_ammo(), 3, "One shell per shot, not per pellet.")
+	var result := ctrl.resolve_shot(get_viewport().world_3d.direct_space_state, Vector3.ZERO, Vector3.FORWARD)
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(t[1].size(), 6)
+
+
+func test_hitscan_passes_through_trigger_volumes() -> void:
+	var t := _hurtbox_target("behind_trigger", Vector3(0, 0, -10))
+	add_child_autofree(t[0])
+	var trigger := Area3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 4, 4)
+	shape.shape = box
+	trigger.add_child(shape)
+	trigger.position = Vector3(0, 0, -4)
+	add_child_autofree(trigger)
+	await get_tree().physics_frame
+	var result := HitPipeline.resolve_hitscan(get_viewport().world_3d.direct_space_state, Vector3.ZERO,
+		Vector3.FORWARD, _action(), "shooter", &"rifle")
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(t[1].size(), 1)
+
+
+func test_hitscan_reaches_hurtbox_inside_movement_capsule() -> void:
+	var t := _hurtbox_target("capsule_target", Vector3.ZERO)
+	var body := CharacterBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3, 3, 3)
+	shape.shape = box
+	body.add_child(shape)
+	body.add_child(t[0])
+	body.position = Vector3(0, 0, -10)
+	add_child_autofree(body)
+	await get_tree().physics_frame
+	var result := HitPipeline.resolve_hitscan(get_viewport().world_3d.direct_space_state, Vector3.ZERO,
+		Vector3.FORWARD, _action(), "shooter", &"rifle")
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(t[1].size(), 1)
+
+
+func test_hitscan_still_stops_at_walls() -> void:
+	var t := _hurtbox_target("behind_wall", Vector3(0, 0, -10))
+	add_child_autofree(t[0])
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 4, 1)
+	shape.shape = box
+	wall.add_child(shape)
+	wall.position = Vector3(0, 0, -4)
+	add_child_autofree(wall)
+	await get_tree().physics_frame
+	var result := HitPipeline.resolve_hitscan(get_viewport().world_3d.direct_space_state, Vector3.ZERO,
+		Vector3.FORWARD, _action(), "shooter", &"rifle")
+	assert_eq(result, HitPipeline.HitResult.MISSED)
+	assert_eq(t[1].size(), 0)
+
+
+func test_hitscan_passes_through_shooters_own_hurtbox() -> void:
+	var own := _hurtbox_target("self_shooter", Vector3(0, 0, -1))
+	add_child_autofree(own[0])
+	var t := _hurtbox_target("self_target", Vector3(0, 0, -10))
+	add_child_autofree(t[0])
+	await get_tree().physics_frame
+	var result := HitPipeline.resolve_hitscan(get_viewport().world_3d.direct_space_state, Vector3(0, 0, 2),
+		Vector3.FORWARD, _action(), "self_shooter", &"rifle")
+	assert_eq(result, HitPipeline.HitResult.LANDED)
+	assert_eq(own[1].size(), 0)
+	assert_eq(t[1].size(), 1)
+
+
+func test_npc_reloads_while_suppressed() -> void:
+	var s := _npc_weapon_scenario(10.0)
+	var module: WeaponCombatModule = s[0]
+	var wc: WeaponComponent = s[1]
+	for i in 4:
+		wc.try_fire()
+		_clear_cooldown(wc)
+	wc.add_ammo(5)
+	module.add_suppression(5.0)
+	module._process(module.decision_interval + 0.01)
+	assert_true(wc.is_reloading(), "Pinned down is when you reload.")

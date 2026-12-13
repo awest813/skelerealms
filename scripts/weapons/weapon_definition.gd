@@ -58,6 +58,10 @@ enum FireMode {
 @export var ads_spread: float = 0.5
 ## Recoil impulse applied per shot (genre/controller interprets it).
 @export var recoil: float = 1.0
+## Projectiles/rays released per shot (shotgun pellets). Each pellet rolls its
+## own spread and deals the attack action's full damage, so author per-pellet
+## damage on [member attack_action]. One round of ammo is consumed per shot.
+@export var pellets_per_shot: int = 1
 ## Seconds to transition into/out of aiming down sights.
 @export var ads_time: float = 0.2
 ## Seconds to equip/swap to this weapon.
@@ -141,6 +145,8 @@ func validate() -> Array[String]:
 		var value:float = get(field)
 		if not is_finite(value) or value < 0:
 			issues.append("invalid_" + field)
+	if pellets_per_shot < 1:
+		issues.append("nonpositive_pellets_per_shot")
 	if spread >= 90 or ads_spread >= 90:
 		issues.append("spread_outside_forward_cone")
 	if not is_finite(condition_min_damage_multiplier) or condition_min_damage_multiplier < 0 or condition_min_damage_multiplier > 1:
