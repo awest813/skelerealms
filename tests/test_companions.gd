@@ -259,7 +259,7 @@ func test_follow_steers_toward_player() -> void:
 	stub.position = Vector3(10, 0, 0)
 	(e.get_component("PuppetSpawnerComponent") as PuppetSpawnerComponent).puppet = stub
 	_steer(e)
-	assert_true(stub.movement_target_position.distance_to(Vector3.ZERO) < 0.01, "Far puppets must target the player.")
+	assert_eq(stub.movement_target_position, Vector3(3, 0, 0), "Followers stop at their trailing distance.")
 
 
 func test_follow_holds_close_and_yields() -> void:
@@ -273,16 +273,16 @@ func test_follow_holds_close_and_yields() -> void:
 	stub.movement_target_position = Vector3(77, 0, 77)
 	(e.get_component("PuppetSpawnerComponent") as PuppetSpawnerComponent).puppet = stub
 	_steer(e)
-	assert_eq(stub.movement_target_position, Vector3(77, 0, 77), "Close puppets must keep their target.")
+	assert_eq(stub.movement_target_position, Vector3(1, 0, 0), "Reaching the player cancels the stale destination.")
 	var npc := e.get_component("NPCComponent") as NPCComponent
 	npc._busy = true
 	stub.position = Vector3(50, 0, 0)
 	_steer(e)
-	assert_eq(stub.movement_target_position, Vector3(77, 0, 77), "Busy companions must not steer.")
+	assert_eq(stub.movement_target_position, Vector3(1, 0, 0), "Busy companions must not steer.")
 	npc._busy = false
 	CompanionSystem.set_following(&"c1", false)
 	_steer(e)
-	assert_eq(stub.movement_target_position, Vector3(77, 0, 77), "Waiting companions must not steer.")
+	assert_eq(stub.movement_target_position, Vector3(50, 0, 0), "A wait order anchors the companion in place.")
 
 
 func test_follow_catches_up_across_distance_and_worlds() -> void:

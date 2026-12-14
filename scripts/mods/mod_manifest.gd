@@ -18,6 +18,8 @@ extends Resource
 @export var mod_id: StringName
 ## Human-readable display name shown in debug output.
 @export var mod_name: String
+## IDs of packs that must load before this pack.
+@export var dependencies:Array[StringName] = []
 
 @export_category("Covens")
 ## New [Coven] resources to register with [CovenSystem].

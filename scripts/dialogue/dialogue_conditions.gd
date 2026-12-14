@@ -67,8 +67,8 @@ static func _evaluate(condition: DialogueChoiceCondition, context: DialogueConte
 		"skill_min":
 			return context.get_skill_level(condition.skill_id) >= condition.min_value
 		"companion_recruited":
-			return CompanionSystem.get_party().has(condition.companion_id)
+			return context.is_companion_recruited(condition.companion_id)
 		"companion_affinity_min":
-			return CompanionSystem.get_affinity(condition.companion_id) >= condition.min_value
+			return context.get_companion_affinity(condition.companion_id) >= condition.min_value
 		_:
 			return context.evaluate_custom_condition(condition)

@@ -3,7 +3,7 @@ class_name SKWorldEntity
 extends Marker3D
 ## Places an entity scene in a world. In the editor it shows the entity's
 ## preview; at runtime it makes sure the entity is loaded. Use "Sync" (the
-## inspector button or the World Editor panel) to write this marker's
+## inspector button or the Scene Check page) to write this marker's
 ## position, rotation and world into the entity scene.
 
 ## Meta key marking the editor-only preview child.
@@ -59,8 +59,15 @@ func _clear_preview() -> void:
 func _sync() -> void:
 	if not Engine.is_editor_hint() or not entity:
 		return
-	var root := EditorInterface.get_edited_scene_root()
-	var world_id := SKWorldAuthoring.world_id_of(root) if root else ""
-	var err := SKWorldAuthoring.sync_world_entity(self, world_id)
+	# Export templates do not expose EditorInterface as a GDScript identifier.
+	# Resolve it only while running the placement tool in the editor.
+	if not entity or not Engine.has_singleton("EditorInterface"):
+		return
+	var editor := Engine.get_singleton("EditorInterface")
+	var scene_root := editor.call("get_edited_scene_root") as Node
+	if scene_root == null:
+		return
+	# Writes position, rotation and world, and saves the entity scene to disk.
+	var err := SKWorldAuthoring.sync_world_entity(self, SKWorldAuthoring.world_id_of(scene_root))
 	if err != OK:
 		push_warning("SKWorldEntity '%s': sync failed (%s)." % [name, error_string(err)])

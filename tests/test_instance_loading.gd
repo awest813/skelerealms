@@ -18,8 +18,10 @@ class _EntityFixture extends SKEntity:
 
 class _LookPuppet extends Node3D:
 	var look := Vector2.INF
-	func set_look(yaw: float, pitch: float) -> void:
-		look = Vector2(yaw, pitch)
+	func set_arrival_rotation(orientation: Quaternion) -> void:
+		var euler := orientation.get_euler()
+		look = Vector2(euler.y, euler.x)
+		quaternion = orientation
 
 
 const SceneTask := preload("res://scripts/system/scene_load_task.gd")

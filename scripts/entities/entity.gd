@@ -43,6 +43,8 @@ signal entered_scene
 ## This signal is emitted when all components have been added once [SKEntityManager.add_entity] is called.
 ## Await this when you want to connect with other nodes.
 signal instantiated
+## Emitted after the entity and all of its component data have been restored.
+signal data_restored
 
 
 func _init() -> void:
@@ -192,6 +194,8 @@ func load_data(data:Dictionary) -> void:
 		else:
 			push_warning("SKEntity '%s': saved component '%s' not found on entity." % [name, d])
 
+	data_restored.emit()
+
 
 func reset_data() -> void:
 	var manager := SKEntityManager.instance
@@ -226,6 +230,7 @@ func reset_data() -> void:
 		if template_component:
 			c.load_data(template_component.save())
 	template.free()
+	data_restored.emit()
 
 
 func reset_stale_timer() -> void:

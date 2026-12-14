@@ -9,6 +9,7 @@ var prefab: PackedScene
 var puppet:Node 
 ## Whether the current puppet has been announced through [signal spawned_puppet].
 var _spawned_once:bool = false
+var _pending_arrival_rotation:Variant
 
 signal spawned_puppet(puppet:Node)
 signal despawned_puppet
@@ -72,6 +73,9 @@ func spawn() -> void:
 func _update_puppet_transform(n:Node3D) -> void:
 	n.set_position(parent_entity.position)
 	n.quaternion = parent_entity.rotation
+	if _pending_arrival_rotation is Quaternion:
+		_apply_arrival_rotation(n, _pending_arrival_rotation)
+		_pending_arrival_rotation = null
 
 
 ## Despawn a puppet.
@@ -95,13 +99,23 @@ func set_puppet_position(pos:Vector3) -> void:
 		(puppet as Node3D).position = pos
 
 
-## Turn the puppet to face [param q]. Puppets that manage their own look
-## (a [code]set_look(yaw, pitch)[/code] method, like the FPS player puppet)
-## are turned through it so their camera state stays consistent.
+## Alias of [method set_arrival_rotation].
 func set_puppet_rotation(q:Quaternion) -> void:
-	if not is_instance_valid(puppet) or not puppet is Node3D:
-		return
-	if puppet.has_method(&"set_look"):
-		puppet.call(&"set_look", q.get_euler().y, 0.0)
+	set_arrival_rotation(q)
+
+
+func set_arrival_rotation(orientation:Quaternion) -> void:
+	if is_instance_valid(puppet) and puppet is Node3D:
+		_pending_arrival_rotation = null
+		_apply_arrival_rotation(puppet, orientation)
 	else:
-		(puppet as Node3D).quaternion = q.normalized()
+		parent_entity.rotation = orientation
+		_pending_arrival_rotation = orientation
+
+
+func _apply_arrival_rotation(body:Node3D, orientation:Quaternion) -> void:
+	if body.has_method("set_arrival_rotation"):
+		body.call("set_arrival_rotation", orientation)
+	else:
+		body.quaternion = orientation
+	parent_entity.rotation = body.quaternion

@@ -21,6 +21,8 @@ extends Resource
 @export var attributes:Dictionary[StringName, int] = {}
 ## Status effects that will be registered when the game starts.
 @export var status_effects:Array[StatusEffect] = []
+## Perk records registered before the first scene loads.
+@export var perks:Array[Perk] = []
 ## Per-severity bounty amounts used by [CrimeMaster]. Keys are crime severity integers;
 ## values are gold amounts. If empty, [CrimeMaster] uses its built-in defaults.
 @export var bounty_amounts:Dictionary[int, int] = {}
@@ -37,6 +39,15 @@ extends Resource
 ## Inputs: character_level (int)
 ## Outputs: int
 @export_multiline var character_xp_formula:String
+
+@export_group("Story")
+## Quests installed before the first scene or save loads.
+@export var quests:Array[QuestDefinition] = []
+## Conversations available by ID before the first scene or save loads.
+@export var dialogues:Array[DialogueDefinition] = []
+## Use the built-in conversation panel. Custom UI can listen to DialogueSystem.
+@export var use_stock_conversation_panel := false
+
 ## The compiled skill xp check expression.
 var compiled_skill:Expression
 ## The compiles character xp check expression.

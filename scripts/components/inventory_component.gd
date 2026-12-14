@@ -8,6 +8,9 @@ extends SKEntityComponent
 
 ## The RefIDs of the items in the inventory. Put any unique items in here.
 @export var inventory: PackedStringArray
+## Maximum number of item references. -1 means unlimited. Ammunition and
+## currencies remain separate quantity pools.
+@export var item_capacity:int = -1
 ## The amount of cash moneys.
 var currencies:Dictionary[StringName, int] = {}
 ## Quantity-based ammunition stacks, keyed by ammo type / form id. This is the
@@ -40,6 +43,7 @@ var _was_overencumbered:bool = false
 ## Item weights by ref, filled on add (or lazily after a load) so weight
 ## queries never stream items in from disk every frame.
 var _weight_cache:Dictionary[String, float] = {}
+var _transferring_item:bool = false
 
 signal added_to_inventory(id:String)
 signal removed_from_inventory(id:String)
@@ -69,6 +73,8 @@ func _ready() -> void:
 ## Add an item to the inventory. Returns false if the entity is unknown,
 ## is not an item, or is already in this inventory (one RefID, one slot).
 func add_to_inventory(id:String) -> bool:
+	if id.is_empty() or not has_item_space():
+		return false
 	if inventory.has(id):
 		push_warning("InventoryComponent: item '%s' is already in this inventory." % id)
 		return false
@@ -238,7 +244,7 @@ func transfer_ammo_to(target:InventoryComponent, ammo_type:StringName, amount:in
 ## rolls back if the destination refuses the item (full, overweight).
 ## Quest items stay put unless [param force]. Returns success.
 func transfer_item_to(target:InventoryComponent, id:String, force:bool = false) -> bool:
-	if not target or target == self:
+	if not is_instance_valid(target) or target == self or _transferring_item or target._transferring_item:
 		return false
 	if not inventory.has(id):
 		push_warning("InventoryComponent: cannot transfer '%s' — not owned." % id)
@@ -248,12 +254,17 @@ func transfer_item_to(target:InventoryComponent, id:String, force:bool = false) 
 	if target.inventory.has(id):
 		push_warning("InventoryComponent: cannot transfer '%s' — destination already has it." % id)
 		return false
+	if not target.has_item_space():
+		return false
 	var equipment = parent_entity.get_node_or_null("EquipmentComponent") if parent_entity else null
 	var previous_slots:Dictionary = equipment.equipment_slot.duplicate() if equipment else {}
 	var weapon = parent_entity.get_node_or_null("WeaponComponent") if parent_entity else null
 	var weapon_state:Dictionary = weapon.save().duplicate(true) if weapon and weapon.equipped_item_ref == StringName(id) else {}
+	_transferring_item = true
+	target._transferring_item = true
 	remove_from_inventory(id)
-	if not target.add_to_inventory(id):
+	var accepted := is_instance_valid(target) and target.add_to_inventory(id)
+	if not accepted:
 		add_to_inventory(id) # rollback
 		if equipment:
 			for slot in previous_slots:
@@ -261,7 +272,19 @@ func transfer_item_to(target:InventoryComponent, id:String, force:bool = false) 
 		if weapon and not weapon_state.is_empty():
 			weapon.load_data(weapon_state)
 			weapon.try_restore_equipped()
+	_transferring_item = false
+	if is_instance_valid(target):
+		target._transferring_item = false
+	return accepted
+
+
+func has_item_space(count:int = 1) -> bool:
+	if count < 0 or (item_capacity >= 0 and count > item_capacity - inventory.size()):
 		return false
+	if is_instance_valid(parent_entity):
+		var companion := parent_entity.get_node_or_null("CompanionComponent") as CompanionComponent
+		if companion and count > companion.carry_capacity - inventory.size():
+			return false
 	return true
 
 
@@ -390,10 +413,14 @@ func save() -> Dictionary:
 		"currencies": currencies,
 		"ammo": ammo,
 		"stacks": stacks,
+		"item_capacity": item_capacity,
 	}
 
 
 func load_data(data:Dictionary) -> void:
+	var capacity:Variant = data.get("item_capacity", item_capacity)
+	if typeof(capacity) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(capacity)):
+		item_capacity = int(clampf(float(capacity), -1, 2147483647))
 	var inv_data = data.get("inventory", null)
 	if inv_data is Array:
 		inventory = PackedStringArray(inv_data)
@@ -423,6 +450,7 @@ func load_data(data:Dictionary) -> void:
 				ammo[ammo_type] = amount
 	_was_overencumbered = is_overencumbered()
 	dirty = false
+	inventory_changed.emit()
 
 
 # ── Quantity stacks ──────────────────────────────────────────────────────

@@ -326,6 +326,13 @@ func _update_camera(delta: float) -> void:
 	_apply_camera()
 
 
+## Apply a door's camera orientation while keeping the collision body upright.
+func set_arrival_rotation(orientation:Quaternion) -> void:
+	rotation = Vector3(0.0, orientation.get_euler().y, 0.0)
+	if _camera:
+		_camera.global_basis = Basis(orientation)
+
+
 func _physics_process(delta: float) -> void:
 	# ── Gravity ──────────────────────────────────────────────────────────────
 	if not is_on_floor():

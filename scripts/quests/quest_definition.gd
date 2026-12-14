@@ -20,6 +20,8 @@ extends Resource
 @export_multiline var description: String
 ## The objective nodes that make up this quest.
 @export var nodes: Array[QuestNodeDefinition] = []
+## Distinguishes an authored layout at the origin from legacy unpositioned nodes.
+@export_storage var editor_layout_authored: bool = false
 ## Which nodes are activated when the quest starts. If empty, nodes with no prerequisites are used.
 @export var start_node_ids: Array[StringName] = []
 ## Which nodes must be completed to finish the quest. If empty, all nodes must be completed.

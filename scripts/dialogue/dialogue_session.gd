@@ -187,7 +187,7 @@ func _roll_attempt(choice: DialogueChoice, node: DialogueNode) -> bool:
 	var skill := _context.get_skill_level(choice.attempt_skill)
 	var disposition := _context.get_disposition(node.speaker)
 	var chance := clampf(50.0 + float(skill) - float(choice.attempt_difficulty) + float(disposition) / 5.0, 5.0, 95.0)
-	return rng.randf_range(0.0, 100.0) < chance
+	return _context.resolve_persuasion(chance, rng)
 
 
 ## Get a snapshot for saving session state.
@@ -347,10 +347,10 @@ func _apply_effect_list(effects: Array[DialogueChoiceEffect], payments_taken: bo
 			"give_item":
 				_context.give_item(effect.item_id, effect.quantity)
 			"recruit_companion":
-				if not CompanionSystem.recruit(effect.companion_id):
+				if not _context.recruit_companion(effect.companion_id):
 					push_warning("DialogueSession: recruit_companion failed for '%s'." % effect.companion_id)
 			"dismiss_companion":
-				if not CompanionSystem.dismiss(effect.companion_id):
+				if not _context.dismiss_companion(effect.companion_id):
 					push_warning("DialogueSession: dismiss_companion failed for '%s'." % effect.companion_id)
 			_:
 				_context.apply_custom_effect(effect)

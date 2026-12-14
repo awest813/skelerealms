@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/entities/entity.gd" id="1"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/components/inventory_component.gd" id="2"]
+
+[node name="demo_settlement_storage" type="Node"]
+script = ExtResource("1")
+form_id = &"demo_settlement_storage"
+world = "demo_world"
+unique = true
+
+[node name="InventoryComponent" type="Node" parent="."]
+script = ExtResource("2")
+item_capacity = 20

@@ -1,0 +1,26 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/entities/entity.gd" id="1"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/components/vitals_component.gd" id="2"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/components/damageable_component.gd" id="3"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/combat/combatant_component.gd" id="4"]
+[ext_resource type="Script" path="res://scripts/district_sentry_damage.gd" id="5"]
+
+[node name="burnside_sentry" type="Node"]
+script = ExtResource("1")
+form_id = &"burnside_sentry"
+world = "burnside_district"
+position = Vector3(30.5, 1.8, 36)
+unique = true
+
+[node name="VitalsComponent" type="Node" parent="."]
+script = ExtResource("2")
+
+[node name="DamageableComponent" type="Node" parent="."]
+script = ExtResource("3")
+
+[node name="CombatantComponent" type="Node" parent="."]
+script = ExtResource("4")
+
+[node name="SentryDamage" type="Node" parent="."]
+script = ExtResource("5")

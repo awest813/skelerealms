@@ -12,12 +12,12 @@ Dead Signal. The default minimal example remains available.
 
 Run the prepared project and pick this game on the title screen, or launch its scene directly:
 
-From the repository root with Godot 4.6.3 installed under `.local`:
+From the repository root with Godot 4.7.2 installed under `.local`:
 
 ```powershell
 ./tools/prepare_example.ps1 -OutputPath '.local/post_apoc'
 $env:APPDATA = Join-Path (Get-Location) '.local/post_apoc_appdata'
-$engine = './.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe'
+$engine = './.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe'
 & $engine --headless --path .local/post_apoc --editor --import
 & $engine --path .local/post_apoc res://post_apoc.tscn
 ```

@@ -343,7 +343,7 @@ func test_dead_companion_stays_put_and_arrival_stops_puppet() -> void:
 	(ally.get_node("PuppetSpawnerComponent") as PuppetSpawnerComponent).puppet = puppet
 	puppet.global_position = Vector3(40, 0, 0)
 	_npc_c(ally).updated.emit(0.1)
-	assert_eq(puppet.targets.back(), anchor.global_position, "Walks toward the player.")
+	assert_eq(puppet.targets.back(), anchor.global_position - Vector3(3, 0, 0), "Walks to follow distance from the player.")
 	puppet.global_position = Vector3(49, 0, 0)
 	_npc_c(ally).updated.emit(0.1)
 	assert_eq(puppet.targets.back(), Vector3(49, 0, 0), "Stops on arrival.")

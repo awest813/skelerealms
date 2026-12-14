@@ -28,6 +28,8 @@ const WATCH_INTERVAL := 1.0
 
 ## Whether the last update sent the puppet toward the player.
 var _moving: bool = false
+## Last movement target ordered, so an idle companion is not re-ordered every tick.
+var _last_order: Vector3 = Vector3.INF
 var _watch_elapsed: float = WATCH_INTERVAL
 
 
@@ -67,24 +69,38 @@ func _on_updated(delta: float) -> void:
 	if _npc._busy:
 		_moving = false
 		return
+	var vitals := entity.get_node_or_null("VitalsComponent") as VitalsComponent
+	if vitals and vitals.is_dead:
+		return
 	# Cross-world travel (fast travel, doors): teleport along.
 	if entity.world != GameInfo.world:
-		_place_near(entity, GameInfo.world, anchor.global_position)
+		_last_order = Vector3.INF
+		_place_near(entity, GameInfo.world, anchor)
 		return
 	var feet := _feet_position(entity)
 	if feet.distance_to(anchor.global_position) > comp.catchup_distance:
-		_place_near(entity, entity.world, anchor.global_position)
+		_last_order = Vector3.INF
+		_place_near(entity, entity.world, anchor)
 		return
-	var puppet := _puppet(entity)
-	if feet.distance_to(anchor.global_position) > comp.follow_distance:
-		if puppet and puppet.has_method("set_movement_target"):
-			puppet.call("set_movement_target", anchor.global_position)
+	var puppet := _puppet(entity) as Node3D
+	if puppet and puppet.has_method("set_movement_target"):
+		var target := anchor.global_position
+		var offset := feet - target
+		offset.y = 0
+		if offset.length() > comp.follow_distance:
+			target += offset.normalized() * comp.follow_distance
 			_moving = true
-	elif _moving:
-		# Arrived: stop here instead of walking into the player.
-		_moving = false
-		if puppet and puppet.has_method("set_movement_target"):
-			puppet.call("set_movement_target", feet)
+		else:
+			# Arrived: stop here instead of walking into the player.
+			target = feet
+			_moving = false
+		if _last_order.distance_squared_to(target) < 0.25:
+			return
+		if puppet is NPCPuppet and puppet.movement_target_position.distance_squared_to(target) < 0.25:
+			_last_order = target
+			return
+		_last_order = target
+		puppet.call("set_movement_target", target)
 
 
 static func _is_dead(entity: SKEntity) -> bool:
@@ -110,8 +126,15 @@ func _puppet(entity: SKEntity) -> Node:
 
 
 ## Move entity and (when spawned) puppet beside the anchor point.
-func _place_near(entity: SKEntity, world_id: String, anchor_pos: Vector3) -> void:
-	var dest := anchor_pos + CATCHUP_OFFSET
+func _place_near(entity: SKEntity, world_id: String, anchor:Node3D) -> void:
+	var dest := anchor.global_position + CATCHUP_OFFSET
+	var world := anchor.get_world_3d()
+	if world:
+		var navigation := world.navigation_map
+		if NavigationServer3D.map_get_iteration_id(navigation) > 0 and NavigationServer3D.map_get_closest_point_owner(navigation, dest).is_valid():
+			var walkable := NavigationServer3D.map_get_closest_point(navigation, dest)
+			if walkable.distance_squared_to(dest) <= 16.0:
+				dest = walkable
 	var teleporter: TeleportComponent = null
 	if entity.has_component("TeleportComponent"):
 		teleporter = entity.get_component("TeleportComponent") as TeleportComponent

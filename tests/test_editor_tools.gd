@@ -258,8 +258,11 @@ func test_quest_editor_persists_layout() -> void:
 	var def := _make_quest([_make_quest_node(&"a")])
 	var ed := _make_quest_editor(def)
 	var gn: GraphNode = ed._graph.get_node(NodePath("a")) as GraphNode
+	var original := gn.position_offset
 	gn.position_offset = Vector2(500, 300)
-	assert_eq((def.nodes[0] as QuestNodeDefinition).editor_position, Vector2(500, 300), "Moves must write back to the resource.")
+	assert_eq(def.nodes[0].editor_position, original, "A drag must leave the saved position intact until release.")
+	ed._graph.end_node_move.emit()
+	assert_eq(def.nodes[0].editor_position, Vector2(500, 300), "A finished drag must write back to the resource.")
 	var ed2 := _make_quest_editor(def)
 	var gn2: GraphNode = ed2._graph.get_node(NodePath("a")) as GraphNode
 	assert_eq(gn2.position_offset, Vector2(500, 300), "Stored layout must be reused.")
@@ -278,25 +281,20 @@ func test_quest_editor_validate_dialogs() -> void:
 	var ed := _make_quest_editor(bad)
 	ed._validate()
 	await get_tree().process_frame
-	var dlg := _last_accept_dialog(ed)
-	assert_ne(dlg, null, "Validate must pop a dialog.")
-	if dlg == null:
-		return
-	assert_true(dlg.title.contains("Issues"), "Dangling links must be reported.")
-	assert_true(dlg.dialog_text.contains("dangling_link"), "Issue type must be named.")
-	preload("res://tests/gut_compat.gd").push_errors(self, 1)
-	dlg.queue_free()
+	var report:AcceptDialog = ed._validation
+	assert_true(report.visible, "Validate must open the report.")
+	assert_true(report._issues.get_item_text(0).contains("Dangling Link"), "Dangling links must be reported.")
+	assert_true(report._details.text.contains("ghost"), "The report must name the broken target.")
+	report.hide()
 	await get_tree().process_frame
 	var good := _make_quest([_make_quest_node(&"a")])
 	var ed2 := _make_quest_editor(good)
 	ed2._validate()
 	await get_tree().process_frame
-	var dlg2 := _last_accept_dialog(ed2)
-	assert_ne(dlg2, null, "Validate must pop a dialog.")
-	if dlg2 == null:
-		return
-	assert_true(dlg2.title.contains("Passed"), "Valid quest must pass.")
-	dlg2.queue_free()
+	var clean_report:AcceptDialog = ed2._validation
+	assert_true(clean_report.visible and clean_report.title == "Validation Passed", "Valid quest must pass.")
+	assert_eq(clean_report._issues.item_count, 0, "A valid quest has no findings.")
+	clean_report.hide()
 	await get_tree().process_frame
 
 
@@ -368,13 +366,11 @@ func test_dialogue_editor_validate_button() -> void:
 	var ed := _make_dialogue_editor(bad)
 	ed._validate()
 	await get_tree().process_frame
-	var dlg := _last_accept_dialog(ed)
-	assert_ne(dlg, null, "Validate must pop a dialog.")
-	if dlg == null:
-		return
-	assert_true(dlg.title.contains("Issues"), "Dangling choices must be reported.")
-	assert_true(dlg.dialog_text.contains("dangling_choice"), "Issue type must be named.")
-	dlg.queue_free()
+	var report:AcceptDialog = ed._validation
+	assert_true(report.visible, "Validate must open the report.")
+	assert_true(report._issues.get_item_text(0).contains("Dangling Choice"), "Dangling choices must be reported.")
+	assert_true(report._details.text.contains("ghost"), "The report must name the broken choice target.")
+	report.hide()
 	await get_tree().process_frame
 
 

@@ -26,7 +26,9 @@ static func request(path:String) -> SKSceneLoadTask:
 	if ResourceLoader.has_cached(path):
 		task._finish(ResourceLoader.load(path, "PackedScene"))
 		return task
-	if ResourceLoader.load_threaded_request(path, "PackedScene", true) != OK:
+	# One request per scene path, without extra sub-threads; each request is
+	# collected exactly once in _collect().
+	if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
 		task._finish(null)
 		return task
 	task._threaded = true

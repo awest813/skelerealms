@@ -315,6 +315,27 @@ Bind those signals to your animation state machine and audio player. Default
 animation ids are `fire`, `reload` and `empty`; set them to empty to opt out. Sound
 ids default to empty because every game has its own audio assets.
 
+## Multi-projectile hitscan
+
+Set `WeaponDefinition.projectile_offsets` to a `PackedVector2Array` to fire
+several hitscan rays in one shot. Each vector gives the horizontal and
+vertical slope around the aimed direction. `Vector2.ZERO` is a center ray.
+For example, `Vector2(0.1, 0)` places a ray about one metre to the right at ten
+metres forward. An empty array keeps the default single-ray behavior.
+
+Set the attack's damage per projectile. Firing spends ammunition, applies
+action costs and condition wear, and emits the shot signal once. The
+controller applies aim spread once to the shared direction. Each ray
+uses the normal collision, defense, and damage rules. The volley traces all
+rays before applying damage. The returned result
+reports the strongest outcome in this order: landed, blocked, parried,
+invincible, missed. Definitions accept up to 64 finite offsets.
+
+If you drive a `WeaponComponent` directly, pass the released `last_shot`
+data to `HitPipeline.resolve_hitscan_pattern()`. The pattern is captured when
+the weapon fires. A later change to the equipped definition cannot alter
+that shot. Aeternum's shotgun uses this path for six rays per shell.
+
 ## Condition and damage
 
 Condition scales damage between `1.0` at full condition and

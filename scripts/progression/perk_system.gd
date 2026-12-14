@@ -34,6 +34,14 @@ const BUILT_IN_STATS: Array[String] = ["damage_dealt", "damage_dealt_<type>", "d
 var _perks: Dictionary = {}
 
 
+func _ready() -> void:
+	var config := SkeleRealmsGlobal.config
+	if config:
+		for perk in config.perks:
+			if perk and not perk.id.is_empty():
+				register_perk(perk)
+
+
 ## Register a [Perk] definition. Re-registering replaces it.
 func register_perk(perk: Perk) -> void:
 	_perks[perk.id] = perk
@@ -348,6 +356,10 @@ func get_stat(entity: SKEntity, stat: StringName, base: float = 0.0) -> float:
 	return (base + add[0]) * mult[0]
 
 
+## [code]CombatAction.ActionType.RANGED[/code].
+const _ACTION_RANGED := 1
+
+
 ## Shorthand for a multiplier stat: [method get_stat] with base 1.0,
 ## clamped at 0.
 func multiplier(entity: SKEntity, stat: StringName) -> float:
@@ -355,14 +367,16 @@ func multiplier(entity: SKEntity, stat: StringName) -> float:
 
 
 ## Damage multiplier for one damage type of an attack, combining the
-## attacker's outgoing stats and the target's incoming ones.
-func damage_multiplier(attacker: SKEntity, target: SKEntity, damage_type: StringName, action: CombatAction) -> float:
+## attacker's outgoing stats and the target's incoming ones. [param action] is
+## a [CombatAction] (untyped here: the autoload naming CombatAction makes a
+## script cycle through VitalsComponent that leaks both at exit).
+func damage_multiplier(attacker: SKEntity, target: SKEntity, damage_type: StringName, action: Resource) -> float:
 	var scale := 1.0
 	if attacker:
 		scale *= multiplier(attacker, &"damage_dealt") * multiplier(attacker, StringName("damage_dealt_%s" % damage_type))
 		if action:
-			scale *= multiplier(attacker, &"damage_dealt_ranged" if action.action_type == CombatAction.ActionType.RANGED else &"damage_dealt_melee")
-			for tag in action.tags:
+			scale *= multiplier(attacker, &"damage_dealt_ranged" if int(action.get("action_type")) == _ACTION_RANGED else &"damage_dealt_melee")
+			for tag in action.get("tags"):
 				scale *= multiplier(attacker, StringName("damage_dealt_%s" % tag))
 	if target:
 		scale *= multiplier(target, &"damage_taken") * multiplier(target, StringName("damage_taken_%s" % damage_type))
@@ -370,8 +384,8 @@ func damage_multiplier(attacker: SKEntity, target: SKEntity, damage_type: String
 
 
 ## Scale a damage packet in place for perk modifiers (attacker and/or target
-## may be null). Called by [HitPipeline].
-func modify_damage(packet: DamageInfo, attacker: SKEntity, target: SKEntity, action: CombatAction) -> void:
+## may be null). Called by [HitPipeline] with a [DamageInfo] and [CombatAction].
+func modify_damage(packet: Object, attacker: SKEntity, target: SKEntity, action: Resource) -> void:
 	if packet == null or (_component(attacker) == null and _component(target) == null):
 		return
 	for key in packet.damage_effects:
@@ -446,36 +460,4 @@ func use_ability(entity: SKEntity, ability: StringName) -> bool:
 ## Validate a perk without registering it. Returns issue dicts with keys
 ## "type" and "detail". Empty means sound.
 func validate_perk(def: Perk) -> Array:
-	var issues: Array = []
-	if def.id.is_empty():
-		issues.append({"type": "missing_id", "detail": "Perk has no id."})
-	if def.max_rank < 1:
-		issues.append({"type": "bad_rank", "detail": "Perk '%s' max_rank must be at least 1." % def.id})
-	if def.cost < 0:
-		issues.append({"type": "bad_cost", "detail": "Perk '%s' cost must not be negative." % def.id})
-	if def.required_perks.has(def.id) or def.excludes.has(def.id):
-		issues.append({"type": "self_reference", "detail": "Perk '%s' requires or excludes itself." % def.id})
-	for req in def.required_perks:
-		if def.excludes.has(req):
-			issues.append({"type": "contradiction", "detail": "Perk '%s' requires and excludes '%s'." % [def.id, req]})
-	for effect: PerkEffect in def.effects:
-		if effect == null:
-			issues.append({"type": "null_effect", "detail": "Perk '%s' has an empty effect slot." % def.id})
-		elif not PerkEffect.TYPES.has(effect.type):
-			issues.append({"type": "bad_effect", "detail": "Perk '%s' has unknown effect type '%s'." % [def.id, effect.type]})
-		elif effect.type == "vital_max" and effect.vital != "health" and effect.vital != "moxie" and effect.vital != "will":
-			issues.append({"type": "bad_vital", "detail": "Perk '%s' targets unknown vital '%s'." % [def.id, effect.vital]})
-		elif (effect.type == "skill_xp_rate" or effect.type == "stat_mult") and effect.multiplier <= 0.0:
-			issues.append({"type": "bad_multiplier", "detail": "Perk '%s' multiplier must be above zero." % def.id})
-		elif (effect.type == "stat_add" or effect.type == "stat_mult") and effect.stat == &"":
-			issues.append({"type": "missing_stat", "detail": "Perk '%s' has a %s effect with no stat." % [def.id, effect.type]})
-		elif effect.type == "skill_bonus" and effect.skill_id == &"":
-			issues.append({"type": "missing_skill", "detail": "Perk '%s' has a skill_bonus with no skill." % def.id})
-		elif effect.type == "ability":
-			if effect.ability == &"":
-				issues.append({"type": "missing_ability", "detail": "Perk '%s' has an ability effect with no id." % def.id})
-			if effect.cooldown < 0.0 or effect.cost_amount < 0.0:
-				issues.append({"type": "bad_ability", "detail": "Perk '%s' ability cooldown and cost must not be negative." % def.id})
-			if effect.cost_vital != "" and not ["health", "moxie", "will"].has(effect.cost_vital):
-				issues.append({"type": "bad_vital", "detail": "Perk '%s' ability costs unknown vital '%s'." % [def.id, effect.cost_vital]})
-	return issues
+	return Perk.definition_issues(def)

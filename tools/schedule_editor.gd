@@ -7,11 +7,17 @@ const Span = preload("span.gd")
 const BOX_CONTROL = preload("schedule_box_control.tscn")
 const SNAP_DIST = 12
 
-@onready var timeline:Control = $ScrollContainer/HBoxContainer
-var scroll_value:int
+@onready var timeline:Control = %Markers
+@onready var _canvas:Control = %Canvas
+@onready var _event_types:OptionButton = $VBoxContainer/HBoxContainer/OptionButton
+@onready var _add_event:Button = $VBoxContainer/HBoxContainer/Button
+@onready var _heading:Label = $VBoxContainer/HBoxContainer/Heading
+var undo:EditorUndoRedoManager
+var _schedule:Schedule
 var tracks:Array[Dictionary] = [] # Dictionaries are Control:Span
 var track_index:Dictionary[Control, int] = {}
 var editing:Array[ScheduleEvent]
+var _track_layout_queued := false
 
 signal update_event_array(arr:Array[ScheduleEvent])
 
@@ -20,33 +26,158 @@ func _ready() -> void:
 	tracks.resize(3)
 	for i:int in range(TRACK_COUNT):
 		tracks[i] = {}
-	var op:OptionButton = $VBoxContainer/HBoxContainer/OptionButton
-	op.clear()
+	_event_types.clear()
 	var inherited:Array = find_classes_that_inherit(&"ScheduleEvent")
 	for d:Dictionary in inherited:
-		op.add_item(d.class)
-		op.set_item_metadata(op.item_count - 1, d.path)
-	$VBoxContainer/HBoxContainer/Button.pressed.connect(func() -> void:
-		var n:ScheduleEvent = load(op.get_selected_metadata()).new()
-		n.from = Timestamp.new()
-		n.to = Timestamp.new()
-		editing.append(n)
-		add_box(n)
-		update_event_array.emit(editing)
-		)
+		_event_types.add_item(d.class)
+		_event_types.set_item_metadata(_event_types.item_count - 1, d.path)
+	if _event_types.item_count:
+		_event_types.select(0)
+	_add_event.pressed.connect(_on_add_event)
+	_update_controls()
+	_canvas.custom_minimum_size.x = day_width() + timeline.HOUR_SEPARATION
 
 
-func _process(_delta: float) -> void:
-	if not is_visible_in_tree():
+func open_schedule(schedule:Schedule) -> void:
+	if is_instance_valid(_schedule):
+		_schedule.child_order_changed.disconnect(_refresh_schedule)
+		_schedule.tree_exited.disconnect(_clear_schedule)
+	_schedule = schedule
+	_schedule.child_order_changed.connect(_refresh_schedule, CONNECT_DEFERRED)
+	_schedule.tree_exited.connect(_clear_schedule)
+	_refresh_schedule()
+
+
+func _clear_schedule() -> void:
+	if is_instance_valid(_schedule):
+		_schedule.child_order_changed.disconnect(_refresh_schedule)
+		_schedule.tree_exited.disconnect(_clear_schedule)
+	_schedule = null
+	_refresh_schedule()
+
+
+func _refresh_schedule() -> void:
+	var events:Array[ScheduleEvent] = []
+	if is_instance_valid(_schedule):
+		for child in _schedule.get_children():
+			if child is ScheduleEvent:
+				events.append(child)
+	edit(events)
+	_update_controls()
+
+
+func _update_controls() -> void:
+	_heading.text = String(_schedule.name) if is_instance_valid(_schedule) else "Open a Schedule node from the Inspector"
+	_add_event.disabled = (undo != null and not _editable_root()) or _event_types.item_count == 0
+	_event_types.disabled = _add_event.disabled
+	if is_instance_valid(_schedule) and not _editable_root():
+		_heading.text += " (read-only instance)"
+
+
+func _editable_root() -> Node:
+	if not undo or not is_instance_valid(_schedule):
+		return null
+	var root := EditorInterface.get_edited_scene_root()
+	if root and (root == _schedule or _schedule.owner == root):
+		return root
+	return null
+
+
+func can_edit_event(event:ScheduleEvent) -> bool:
+	if not undo:
+		return true
+	var root := _editable_root()
+	return root != null and is_instance_valid(event) and event.owner == root
+
+
+func _on_add_event() -> void:
+	var root := _editable_root()
+	if (undo and not root) or _event_types.selected < 0:
 		return
-	scroll_value = timeline.position.x
-	_update_tracks()
+	var event_type := load(_event_types.get_selected_metadata()) as Script
+	var event:ScheduleEvent = event_type.new()
+	event.name = _event_types.get_item_text(_event_types.selected)
+	event.from = Timestamp.new()
+	event.to = Timestamp.new()
+	event.from.compare = 3
+	event.to.compare = 3
+	event.to.hour = 1
+	if not undo:
+		editing.append(event)
+		add_box(event)
+		update_event_array.emit(editing)
+		return
+	undo.create_action("Add Schedule Event", UndoRedo.MERGE_DISABLE, root)
+	undo.add_do_method(_schedule, &"add_child", event, true)
+	undo.add_do_property(event, &"owner", root)
+	undo.add_do_reference(event)
+	undo.add_undo_method(_schedule, &"remove_child", event)
+	undo.commit_action()
+
+
+func _remove_event(event:ScheduleEvent, box:Control) -> void:
+	if not can_edit_event(event):
+		return
+	if not undo:
+		editing.erase(event)
+		var control := box.get_child(0) as Control
+		if track_index.has(control):
+			tracks[track_index[control]].erase(control)
+			track_index.erase(control)
+		%Container.remove_child(box)
+		box.queue_free()
+		queue_track_layout()
+		update_event_array.emit(editing)
+		return
+	undo.create_action("Remove Schedule Event", UndoRedo.MERGE_DISABLE, _editable_root())
+	undo.add_do_method(_schedule, &"remove_child", event)
+	undo.add_undo_method(_schedule, &"add_child", event, true)
+	undo.add_undo_property(event, &"owner", event.owner)
+	undo.add_undo_method(_schedule, &"move_child", event, event.get_index())
+	undo.add_undo_reference(event)
+	undo.commit_action()
+
+
+func update_event(event:ScheduleEvent, properties:Dictionary, action:String) -> void:
+	if not can_edit_event(event):
+		return
+	if not undo:
+		for property in properties:
+			event.set(property, properties[property])
+		_sync_event_box(event)
+		return
+	undo.create_action(action, UndoRedo.MERGE_DISABLE, _editable_root())
+	for property in properties:
+		undo.add_do_property(event, property, properties[property])
+		undo.add_undo_property(event, property, event.get(property))
+	undo.add_do_method(self, &"_sync_event_box", event)
+	undo.add_undo_method(self, &"_sync_event_box", event)
+	undo.commit_action()
+
+
+func _sync_event_box(event:ScheduleEvent) -> void:
+	for child in %Container.get_children():
+		var box:Control = child.get_child(0)
+		if box.editing == event:
+			box.edit(event, self)
+			return
+
+
+func queue_track_layout() -> void:
+	if not _track_layout_queued:
+		_track_layout_queued = true
+		_update_tracks.call_deferred()
 
 
 func _update_tracks() -> void:
+	_track_layout_queued = false
 	_update_boxes()
 	_squash()
 	_promote()
+	var last_track:int = 0
+	for index in track_index.values():
+		last_track = maxi(last_track, index)
+	_canvas.custom_minimum_size.y = 64 + 140 * (last_track + 1)
 
 
 func _update_boxes() -> void:
@@ -55,9 +186,9 @@ func _update_boxes() -> void:
 		if not is_instance_valid(b):
 			continue
 		if track_index.has(b):
-			tracks[track_index[b]][b].sync(b.get_global_rect())
+			tracks[track_index[b]][b].sync(b.get_rect())
 		else:
-			tracks[0][b] = Span.new(b.get_global_rect())
+			tracks[0][b] = Span.new(b.get_rect())
 			track_index[b] = 0
 			b.switch_track(0)
 	_purge_dead_tracking()
@@ -191,11 +322,11 @@ func _promote_overflow() -> int:
 
 
 func get_time_from_position(pos:int) -> Dictionary:
-	var minute:int = ((pos % timeline.HOUR_SEPARATION) / (timeline.HOUR_SEPARATION as float)) * ProjectSettings.get_setting("skelerealms/minutes_per_hour")
-	var hour:int =  floori(pos / (timeline.HOUR_SEPARATION as float))
+	var minutes_per_hour := int(ProjectSettings.get_setting("skelerealms/minutes_per_hour"))
+	var minutes := roundi(float(pos) * minutes_per_hour / timeline.HOUR_SEPARATION)
 	return {
-		&"hour": hour,
-		&"minute": minute
+		&"hour": floori(float(minutes) / minutes_per_hour),
+		&"minute": posmod(minutes, minutes_per_hour)
 	}
 
 
@@ -203,6 +334,10 @@ func position_from_time(d:Dictionary) -> int:
 	var i:int = d.hour * timeline.HOUR_SEPARATION
 	i += floori((d.minute / (ProjectSettings.get_setting("skelerealms/minutes_per_hour") as float)) * timeline.HOUR_SEPARATION)
 	return i
+
+
+func day_width() -> int:
+	return timeline.HOUR_SEPARATION * int(ProjectSettings.get_setting("skelerealms/hours_per_day"))
 
 
 func snap_to_minute(pos:int) -> int:
@@ -233,22 +368,20 @@ func edit(s:Array[ScheduleEvent]) -> void:
 	for i:int in range(tracks.size()):
 		tracks[i] = {}
 	for c:Node in %Container.get_children():
+		%Container.remove_child(c)
 		c.queue_free()
 	for e:ScheduleEvent in s:
 		add_box(e)
+	queue_track_layout()
 
 
 func add_box(e:ScheduleEvent) -> void:
 	var b:Control = BOX_CONTROL.instantiate()
-	b.get_child(0).delete_requested.connect(func() -> void:
-		tracks[track_index[b.get_child(0) as Control]].erase(b.get_child(0))
-		track_index.erase(b.get_child(0))
-		editing.remove_at(editing.find(e))
-		update_event_array.emit(editing)
-		b.queue_free()
-		)
+	var box:Control = b.get_child(0)
+	box.delete_requested.connect(_remove_event.bind(e, b))
+	box.resized.connect(queue_track_layout)
 	%Container.add_child(b)
-	b.get_child(0).edit(e, self)
+	box.edit(e, self)
 
 
 static func find_classes_that_inherit(what:StringName) -> Array:

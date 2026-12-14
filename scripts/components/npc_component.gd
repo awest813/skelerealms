@@ -272,7 +272,7 @@ func _process(delta: float) -> void:
 			_update_combat_state()
 	#* Section 1: Path following
 	# If in scene, use navmesh agent.
-	if _current_target_point:
+	if _current_target_point and not _companion_controls_movement():
 		if parent_entity.in_scene:
 			if _puppet and _puppet.target_reached: # If puppet reached target
 				_advance_path()
@@ -540,6 +540,8 @@ func remove_objective_by_goals(goals:Dictionary) -> void:
 
 ## Ask this NPC to go to its schedule point.
 func go_to_schedule_point() -> void:
+	if _companion_controls_movement():
+		return
 	# Resolve schedule
 	_calculate_new_schedule()
 	if _current_schedule_event == null:
@@ -557,6 +559,8 @@ func go_to_schedule_point() -> void:
 
 ## Get the current schedule for this NPC.
 func _calculate_new_schedule() -> void:
+	if _companion_controls_movement():
+		return
 	# Don't do this if we are not being simulated.
 	if _sim_level == SimulationLevel.NONE:
 		return
@@ -580,6 +584,13 @@ func _calculate_new_schedule() -> void:
 		_current_schedule_event = null
 		ended.on_event_ended()
 		schedule_updated.emit(null)
+
+
+func _companion_controls_movement() -> bool:
+	if not is_instance_valid(parent_entity) or in_combat:
+		return false
+	var companion := parent_entity.get_node_or_null("CompanionComponent") as CompanionComponent
+	return companion != null and companion.recruited
 
 
 #endregion schedule 

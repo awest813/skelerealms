@@ -7,6 +7,9 @@ extends RefCounted
 ## [method resolve_hitscan] from hitbox callbacks or hitscan checks.
 
 
+const MAX_HITSCAN_PROJECTILES := 64
+
+
 ## Result of a hit resolution.
 enum HitResult {
 	LANDED,     ## Normal hit — damage applied.
@@ -181,6 +184,64 @@ static func _owns_hurtbox(node:Node) -> bool:
 		if child is SKHurtbox or _owns_hurtbox(child):
 			return true
 	return false
+## Resolve all projectile rays in one hitscan shot. Offsets are horizontal and
+## vertical ray slopes around [param direction] (zero is straight ahead).
+## Each ray receives the action's full damage and poise values. An empty
+## pattern uses one centered ray. The result reports the most effective hit.
+static func resolve_hitscan_pattern(
+	space_state:PhysicsDirectSpaceState3D,
+	from:Vector3,
+	direction:Vector3,
+	action:CombatAction,
+	offender_name:String,
+	source_weapon:StringName = &"",
+	exclude:Array[RID] = [],
+	damage_scale:float = 1.0,
+	offsets:PackedVector2Array = PackedVector2Array(),
+	up_hint:Vector3 = Vector3.UP,
+) -> HitResult:
+	if space_state == null or not direction.is_finite() or direction.is_zero_approx():
+		return HitResult.MISSED
+	if offsets.is_empty():
+		return resolve_hitscan(space_state, from, direction, action, offender_name, source_weapon, exclude, damage_scale)
+	if not valid_hitscan_pattern(offsets) or not up_hint.is_finite() or not from.is_finite():
+		return HitResult.MISSED
+	if action == null or not action.validate().is_empty() or not is_finite(damage_scale) or damage_scale < 0.0:
+		return HitResult.MISSED
+	var forward := direction.normalized()
+	var right := forward.cross(up_hint.normalized())
+	if right.length_squared() < 0.0001:
+		right = forward.cross(Vector3.UP if absf(forward.y) < 0.99 else Vector3.RIGHT)
+	right = right.normalized()
+	var up := right.cross(forward)
+	var contacts:Array[Object] = []
+	# Trace the volley first. Retiring a hurtbox in a damage callback must
+	# not let a later pellet from the same shot pass through its old position.
+	for offset in offsets:
+		var ray := forward + right * offset.x + up * offset.y
+		var endpoint := from + ray.normalized() * action.hitscan_range
+		if endpoint.is_finite() and endpoint != from:
+			var contact := cast_shot_ray(space_state, from, endpoint, exclude, 0xFFFFFFFF, offender_name)
+			if not contact.is_empty():
+				contacts.append(contact.get("collider"))
+	var best := HitResult.MISSED
+	for collider in contacts:
+		if not is_instance_valid(collider):
+			continue
+		var result := resolve_collision(collider, action, offender_name, source_weapon, damage_scale)
+		# The enum is ordered from landed through missed.
+		if result < best:
+			best = result
+	return best
+
+
+static func valid_hitscan_pattern(offsets:PackedVector2Array) -> bool:
+	if offsets.size() > MAX_HITSCAN_PROJECTILES:
+		return false
+	for offset in offsets:
+		if not offset.is_finite():
+			return false
+	return true
 
 
 ## Deliver a projectile/sweep collision through the same block, resistance,

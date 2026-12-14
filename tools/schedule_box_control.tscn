@@ -96,3 +96,5 @@ grow_vertical = 2
 [connection signal="pressed" from="PanelContainer/MarginContainer/Controls/Remove" to="PanelContainer" method="_on_remove_pressed"]
 [connection signal="dragged" from="PanelContainer/HBoxContainer/BeginningPoint" to="PanelContainer" method="_on_beginning_point_dragged"]
 [connection signal="dragged" from="PanelContainer/HBoxContainer/EndPoint" to="PanelContainer" method="_on_end_point_dragged"]
+[connection signal="drag_finished" from="PanelContainer/HBoxContainer/BeginningPoint" to="PanelContainer" method="_on_drag_finished"]
+[connection signal="drag_finished" from="PanelContainer/HBoxContainer/EndPoint" to="PanelContainer" method="_on_drag_finished"]

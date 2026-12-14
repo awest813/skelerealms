@@ -9,12 +9,12 @@ weapon heat and suit oxygen. It does not load another genre's encounter script.
 
 Run the prepared project and pick this game on the title screen, or launch its scene directly:
 
-From the repository root with the pinned Godot 4.6.3 installation:
+From the repository root with the pinned Godot 4.7.2 installation:
 
 ```powershell
 ./tools/prepare_example.ps1 -OutputPath '.local/scifi'
 $env:APPDATA = Join-Path (Get-Location) '.local/scifi_userdata'
-$engine = './.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe'
+$engine = './.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe'
 & $engine --headless --path .local/scifi --editor --import
 & $engine --path .local/scifi res://scifi.tscn
 ```
@@ -104,7 +104,7 @@ Encounter physics is suspended only during each snapshot/restore comparison so
 legitimate cooling ticks cannot race the saved-instant assertion; it resumes
 immediately afterward. The live phases retain normal simulation.
 
-This is a single-player Windows/Godot 4.6.3 graybox framework integration. It
+This is a single-player Windows/Godot 4.7.2 graybox framework integration. It
 does not supply spaceflight, orbital mechanics, fleet combat, a galaxy economy,
 zero-gravity traversal, multiplayer, crowd avoidance, finished art/audio,
 accessibility or authored-game balance. Navigation is for the supplied flat

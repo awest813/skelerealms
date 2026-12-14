@@ -136,6 +136,23 @@ func test_loot_x_of_item_terminates_with_empty_children() -> void:
 	assert_eq(x_of.resolve().size(), 0, "Empty child results must not spin forever.")
 
 
+func test_generated_inventory_accepts_loot_currency_dictionary() -> void:
+	var entity := _entity("generated_merchant")
+	var inventory := InventoryComponent.new()
+	var table := SKLootTable.new()
+	var currency := SKLTCurrency.new()
+	currency.currency = &"silver"
+	currency.amount_min = 4
+	currency.amount_max = 4
+	table.add_child(currency)
+	inventory.add_child(table)
+	entity.add_child(inventory)
+	inventory.currencies[&"old_tokens"] = 1
+	inventory.on_generate()
+	assert_eq(inventory.currencies[&"silver"], 4)
+	assert_eq(inventory.currencies[&"old_tokens"], 1, "Rolled money adds to the purse.")
+
+
 func test_hitbox_deduplicates_by_owner_entity() -> void:
 	var hitbox := SKHitbox.new()
 	hitbox.owner_entity_ref = &"attacker"
@@ -406,16 +423,30 @@ func test_npc_spawn_point_uses_its_world_transform() -> void:
 	var point := NPCSpawnPoint.new()
 	point.mode = 1
 	point.position = Vector3(5, 0, 5)
+	point.rotation.y = 0.25
+	point.hide()
 	var option := NPCTemplateOption.new()
 	option.template = scene
 	option.chance = 1.0
-	point.templates = [option]
+	var missing := NPCTemplateOption.new()
+	var disabled := NPCTemplateOption.new()
+	disabled.template = scene
+	disabled.chance = 0.0
+	point.templates = [null, missing, disabled, option]
 	var previous_world := GameInfo.world
 	GameInfo.world = &"test_world"
-	add_child_autofree(point)
+	var parent := Node3D.new()
+	parent.position = Vector3(40, 2, -9)
+	parent.rotation.y = 1.2
+	add_child_autofree(parent)
+	parent.add_child(point)
+	assert_false(_manager.entities.has(&"spawned_npc"), "A hidden point waits until it becomes visible.")
+	assert_false(disabled.resolve(), "A zero-chance option never passes.")
+	point.show()
 	var spawned := _manager.get_entity(&"spawned_npc")
 	assert_not_null(spawned)
 	assert_eq(spawned.position, point.global_position)
+	assert_true(Basis(spawned.rotation).is_equal_approx(point.global_basis), "Spawns use the authored global facing.")
 	assert_eq(spawned.world, "test_world")
 	GameInfo.world = previous_world
 

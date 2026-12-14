@@ -4,13 +4,13 @@ This directory contains integration test scripts for Skelerealms' critical syste
 
 ## Running the Tests
 
-The production gate uses Godot 4.6.3 and GUT 9.6.1 on Windows. From the repository root:
+The production gate uses Godot 4.7.2 and GUT 9.6.1 on Windows. From the repository root:
 
 ```powershell
 ./tools/verify_framework.ps1 -Repeats 3
 ```
 
-Defaults expect the official engine under `.local/godot-4.6.3` and GUT under
+Defaults expect the official engine under `.local/godot-4.7.2` and GUT under
 `.local/gut-9.6.1/Gut-9.6.1/addons/gut`. Override `-GodotPath` / `-GutPath` as
 needed. The verifier imports a separate host, runs complete suites, checks real
 exit codes/diagnostics, runs the original, fantasy, post-apocalyptic, modern, zombie, sci-fi and space input smoke tests and writes
@@ -18,8 +18,8 @@ exit codes/diagnostics, runs the original, fantasy, post-apocalyptic, modern, zo
 source change during validation fails the gate. See the
 [production contract](../docs/architecture/production_readiness.md).
 
-The complete production profile also runs `verify_editor_plugin.ps1` (10 native
-editor lifecycle checks), `verify_distribution.ps1` (cold export, license/harness
+The complete production profile also runs `verify_editor_plugin.ps1` (editor
+lifecycle, cell authoring, and in-game mod loading), `verify_distribution.ps1` (cold export, license/harness
 inspection and all examples from the pack), and
 `verify_post_apoc_soak.ps1 -Seconds 1800` (live combat, saves, needs and restart).
 The modern profile also runs `verify_modern_soak.ps1 -Seconds 1800` and packages

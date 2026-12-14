@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/entities/entity.gd" id="1"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/components/item_component.gd" id="2"]
+
+[node name="burnside_packet" type="Node"]
+script = ExtResource("1")
+form_id = &"burnside_packet"
+world = "burnside_district"
+position = Vector3(33.5, 2.15, 36)
+unique = true
+
+[node name="ItemComponent" type="Node" parent="."]
+script = ExtResource("2")
+quest_item = true

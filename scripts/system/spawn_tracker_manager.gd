@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 ## Serialize the spawn tracker dictionary for the save system.
-## Keys are converted to strings because JSON does not support integer keys.
+## Legacy integer keys are converted to strings for JSON.
 func save() -> Dictionary:
 	var data := {}
 	for key in NPCSpawnPoint.spawn_tracker:
@@ -33,7 +33,11 @@ func load_data(data: Dictionary) -> void:
 	NPCSpawnPoint.spawn_tracker.clear()
 	var tracker_data: Dictionary = data.get("spawn_tracker", {})
 	for key in tracker_data:
-		NPCSpawnPoint.spawn_tracker[int(key)] = tracker_data[key]
+		var text := str(key)
+		if text.is_valid_int():
+			NPCSpawnPoint.spawn_tracker[text.to_int()] = tracker_data[key]
+		elif text.begins_with(NPCSpawnPoint.CELL_KEY_PREFIX) or text.begins_with(NPCSpawnPoint.WORLD_KEY_PREFIX):
+			NPCSpawnPoint.spawn_tracker[text] = tracker_data[key]
 
 
 ## Reset spawn tracker to empty (new game or missing save entry).

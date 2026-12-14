@@ -1,4 +1,7 @@
-param([string]$GodotPath = '.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe')
+param(
+    [string]$GodotPath = '.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe',
+    [ValidateRange(30, 1800)][int]$TimeoutSeconds = 120
+)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'source_fingerprint.ps1')
@@ -27,7 +30,7 @@ function Invoke-DistributionEngine([string]$Label, [string[]]$EngineArgs, [strin
     try {
         $out = $process.StandardOutput.ReadToEndAsync()
         $err = $process.StandardError.ReadToEndAsync()
-        $timeout = -not $process.WaitForExit(120000)
+        $timeout = -not $process.WaitForExit($TimeoutSeconds * 1000)
         if ($timeout) { $process.Kill($true); $process.WaitForExit() }
         $stdout = $out.GetAwaiter().GetResult()
         $stderr = $err.GetAwaiter().GetResult()
@@ -76,6 +79,8 @@ func _initialize() -> void:
     Invoke-DistributionEngine 'scifi' @('--headless', '--main-pack', $pack, 'res://scifi_playback.tscn') 'SCIFI INPUT SMOKE: 0 failures'
     Invoke-DistributionEngine 'space' @('--headless', '--main-pack', $pack, 'res://space_playback.tscn') 'SPACE INPUT SMOKE: 0 failures'
     Invoke-DistributionEngine 'launcher' @('--headless', '--main-pack', $pack, 'res://launcher_playback.tscn') 'LAUNCHER SMOKE: 0 failures'
+    Invoke-DistributionEngine 'engine-features' @('--headless', '--main-pack', $pack, 'res://engine_features_playback.tscn') 'ENGINE FEATURES INPUT: 0 failures'
+    Invoke-DistributionEngine 'aeternum' @('--headless', '--main-pack', $pack, 'res://aeternum_blues_playback.tscn') 'AETERNUM INPUT: 0 failures'
     if ((Get-FrameworkFingerprint $repo).digest -ne $fingerprint) { throw 'Source changed during distribution verification.' }
     $passed = $true
 } finally {

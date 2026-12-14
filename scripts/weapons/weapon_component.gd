@@ -328,6 +328,7 @@ func describe_shot(definition: WeaponDefinition, action: CombatAction, damage_sc
 		"spread": definition.spread * spread_mult, "ads_spread": definition.ads_spread * spread_mult,
 		"recoil": definition.recoil * recoil_mult,
 		"pellets": maxi(definition.pellets_per_shot, 1),
+		"projectile_offsets": definition.projectile_offsets.duplicate(),
 		"falloff_start": definition.falloff_start, "falloff_end": definition.falloff_end,
 		"falloff_min": definition.falloff_min_multiplier,
 		"offender": str(parent_entity.name) if is_instance_valid(parent_entity) else "",

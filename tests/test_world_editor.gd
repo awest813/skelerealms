@@ -3,7 +3,7 @@
 extends GutTest
 
 
-const WorldEditorScript := preload("res://addons/skelerealms/tools/world_editor.gd")
+const WorldEditorScript := preload("res://addons/skelerealms/tools/world_check_panel.gd")
 const DoorConnectScript := preload("res://addons/skelerealms/tools/door_connect.gd")
 const DIR := "user://world_editor_test"
 

@@ -60,7 +60,8 @@ func validate() -> Array[String]:
 
 ## The player entity, or null.
 func player() -> SKEntity:
-	return CovenSystem.find_player()
+	var covens := _autoload(&"CovenSystem")
+	return covens.find_player() as SKEntity if covens else null
 
 
 ## The player's character level (0 without one).
@@ -80,14 +81,23 @@ func player_skill(skill:String) -> int:
 ## Whether the player holds a perk.
 func has_perk(perk_id:String) -> bool:
 	var p := player()
-	return p != null and PerkSystem.entity_has_perk(p, StringName(perk_id))
+	var perks := _autoload(&"PerkSystem")
+	return p != null and perks != null and perks.entity_has_perk(p, StringName(perk_id))
 
 
 ## A quest's status string (see [method QuestSystem.get_quest_status]).
 func quest_status(quest_id:String) -> String:
-	return QuestSystem.get_quest_status(StringName(quest_id))
+	var quests := _autoload(&"QuestSystem")
+	return str(quests.get_quest_status(StringName(quest_id))) if quests else ""
 
 
 ## Loot-table random float in [0, 1), honouring [member SKLootTable.rng].
 func roll() -> float:
 	return SKLootTable.roll()
+
+
+# Autoloads are looked up at run time rather than named: naming them here
+# breaks the editor's deep reload of loot scenes (world audit).
+static func _autoload(autoload_name:StringName) -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null(NodePath(String(autoload_name))) if tree and tree.root else null

@@ -264,14 +264,17 @@ static func spread_direction(direction: Vector3, degrees: float, generator: Rand
 
 ## Resolve a shot against the physics world through [HitPipeline], applying
 ## spread, condition damage scale and range falloff. Multi-pellet weapons cast
-## one ray per pellet, each with its own spread. Per-ray impacts are stored in
-## [member last_impacts] and emitted through [signal shot_impacted]; the best
-## outcome is returned (landed > blocked > parried > invincible > missed).
+## one ray per pellet, each with its own spread; weapons with authored
+## [member WeaponDefinition.projectile_offsets] cast one ray per offset around
+## a single spread roll. Per-ray impacts are stored in [member last_impacts] and
+## emitted through [signal shot_impacted]; the best outcome is returned
+## (landed > blocked > parried > invincible > missed). Every ray is resolved.
 func resolve_shot(
 	space_state: PhysicsDirectSpaceState3D,
 	from: Vector3,
 	direction: Vector3,
 	exclude: Array[RID] = [],
+	up_hint: Vector3 = Vector3.UP,
 ) -> HitPipeline.HitResult:
 	last_impacts = []
 	if space_state == null: return HitPipeline.HitResult.MISSED
@@ -288,7 +291,7 @@ func resolve_shot(
 		shot = weapon_component.describe_shot(def, def.attack_action, weapon_component.get_damage_scale())
 	if spread_degrees < 0.0:
 		spread_degrees = compute_spread()
-	last_impacts = resolve_shot_rays(space_state, from, direction, exclude, shot, spread_degrees, rng, shot_collision_mask)
+	last_impacts = resolve_shot_rays(space_state, from, direction, exclude, shot, spread_degrees, rng, shot_collision_mask, up_hint)
 	for impact in last_impacts:
 		if impact.hit:
 			shot_impacted.emit(impact)
@@ -309,6 +312,7 @@ static func resolve_shot_rays(
 	spread_degrees: float,
 	generator: RandomNumberGenerator = null,
 	collision_mask: int = 0xFFFFFFFF,
+	up_hint: Vector3 = Vector3.UP,
 ) -> Array[Dictionary]:
 	var impacts: Array[Dictionary] = []
 	var action := shot.get("action") as CombatAction
@@ -318,22 +322,61 @@ static func resolve_shot_rays(
 		return impacts
 	var offender := str(shot.get("offender", ""))
 	var weapon_id := StringName(str(shot.get("weapon_id", "")))
-	for pellet in clampi(int(shot.get("pellets", 1)), 1, 64):
-		var dir := spread_direction(direction, spread_degrees, generator)
-		if dir == Vector3.ZERO:
-			continue
-		var hit := HitPipeline.cast_shot_ray(space_state, from, from + dir * action.hitscan_range, exclude, collision_mask, offender)
+	var directions := shot_directions(direction, shot, spread_degrees, generator, up_hint)
+	# Trace the whole volley first: a damage callback that retires a hurtbox
+	# must not let a later ray of the same shot pass through its old position.
+	var traces: Array[Dictionary] = []
+	for dir: Vector3 in directions:
+		var end := from + dir * action.hitscan_range
+		traces.append({"dir": dir, "hit": HitPipeline.cast_shot_ray(space_state, from, end, exclude, collision_mask, offender)})
+	for pellet in traces.size():
+		var dir: Vector3 = traces[pellet].dir
+		var hit: Dictionary = traces[pellet].hit
 		if hit.is_empty():
 			impacts.append({"result": HitPipeline.HitResult.MISSED, "hit": false, "pellet": pellet,
 				"position": from + dir * action.hitscan_range, "normal": Vector3.ZERO, "collider": null, "distance": action.hitscan_range})
 			continue
+		var collider: Object = hit.collider
 		var distance := from.distance_to(hit.position)
-		var falloff := WeaponDefinition.falloff_multiplier(distance, float(shot.get("falloff_start", 0.0)),
-			float(shot.get("falloff_end", 0.0)), float(shot.get("falloff_min", 1.0)))
-		var result := HitPipeline.resolve_collision(hit.collider, action, offender, weapon_id, damage_scale * falloff)
+		var result := HitPipeline.HitResult.MISSED
+		if is_instance_valid(collider):
+			var falloff := WeaponDefinition.falloff_multiplier(distance, float(shot.get("falloff_start", 0.0)),
+				float(shot.get("falloff_end", 0.0)), float(shot.get("falloff_min", 1.0)))
+			result = HitPipeline.resolve_collision(collider, action, offender, weapon_id, damage_scale * falloff)
 		impacts.append({"result": result, "hit": true, "pellet": pellet, "position": hit.position,
-			"normal": hit.normal, "collider": hit.collider, "distance": distance})
+			"normal": hit.normal, "collider": collider, "distance": distance})
 	return impacts
+
+
+## Ray directions for one shot. With [code]projectile_offsets[/code] in
+## [param shot], one spread roll aims the pattern and each offset (horizontal and
+## vertical slope around the aim, oriented by [param up_hint]) is one ray.
+## Otherwise each of [code]pellets[/code] rolls its own spread.
+static func shot_directions(direction: Vector3, shot: Dictionary, spread_degrees: float,
+		generator: RandomNumberGenerator = null, up_hint: Vector3 = Vector3.UP) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var offsets: PackedVector2Array = shot.get("projectile_offsets", PackedVector2Array())
+	if offsets.is_empty():
+		for i in clampi(int(shot.get("pellets", 1)), 1, HitPipeline.MAX_HITSCAN_PROJECTILES):
+			var dir := spread_direction(direction, spread_degrees, generator)
+			if dir != Vector3.ZERO:
+				out.append(dir)
+		return out
+	if not HitPipeline.valid_hitscan_pattern(offsets) or not up_hint.is_finite():
+		return out
+	var forward := spread_direction(direction, spread_degrees, generator)
+	if forward == Vector3.ZERO:
+		return out
+	var right := forward.cross(up_hint.normalized()) if not up_hint.is_zero_approx() else Vector3.ZERO
+	if right.length_squared() < 0.0001:
+		right = forward.cross(Vector3.UP if absf(forward.y) < 0.99 else Vector3.RIGHT)
+	right = right.normalized()
+	var up := right.cross(forward)
+	for offset in offsets:
+		var ray := forward + right * offset.x + up * offset.y
+		if ray.is_finite() and not ray.is_zero_approx():
+			out.append(ray.normalized())
+	return out
 
 
 ## Best outcome across a shot's impacts (landed > blocked > parried >

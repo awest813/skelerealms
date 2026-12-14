@@ -1,7 +1,7 @@
 # Production readiness contract — 1.6.0
 
 This release provides a validated framework baseline for **single-player fantasy
-and post-apocalyptic/modern/zombie/sci-fi RPGs on Windows with Godot 4.6.3**. Tests use **GUT 9.6.1** and PowerShell 7.
+and post-apocalyptic/modern/zombie/sci-fi RPGs on Windows with Godot 4.7.2**. Tests use **GUT 9.6.1** and PowerShell 7.
 The plugin supplies systems and contracts; game content, platform certification,
 art, input feel, animation and large-world budgets belong to the consuming game.
 
@@ -14,8 +14,8 @@ instead of silently updating either beneath a shipped save format.
 | Gate | Required evidence |
 |---|---|
 | Import | Headless editor import exits 0 with no script failures |
-| Editor lifecycle | Enabled-plugin import and 10 real disable/re-enable checks preserve authored project settings |
-| Framework | 806 tests / 5,290 assertions, all passing in repeated complete runs |
+| Editor lifecycle | Setup on a project without autoloads, clean first import with calendar defaults, and 10 real disable/re-enable checks that preserve authored settings |
+| Framework | 829 tests / 5,459 assertions, all passing in repeated complete runs |
 | Diagnostics | Actual process exit 0; no script errors, leaked instances or retained-resource warnings |
 | Legacy example | Travel/save/load smoke reports 0 failures |
 | Player input | Keyboard/mouse playback exercises selection, attacks, block, movement, travel and save/load |
@@ -91,7 +91,7 @@ an empty `failures` array and process exit 0:
 ```powershell
 ./tools/prepare_example.ps1 -OutputPath '.local/fantasy_soak'
 $env:APPDATA = Join-Path (Get-Location) '.local/fantasy_soak_appdata'
-$engine = './.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe'
+$engine = './.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe'
 & $engine --headless --path .local/fantasy_soak --editor --import
 & $engine --headless --path .local/fantasy_soak -s fantasy_soak.gd -- --duration=1800
 ```

@@ -30,7 +30,7 @@ func draw_hour_lines() -> void:
 		var x:int = HOUR_SEPARATION * i
 		arr[i * 2] = Vector2(x, 0)
 		arr[i * 2 + 1] = Vector2(x, size.y)
-		draw_string(default_font, Vector2(x + 5, size.y - default_font_size - 5), "%dh" % i)
+		draw_string(default_font, Vector2(x + 8, default_font_size + 8), "%dh" % i)
 	draw_multiline(arr, Color.DARK_SLATE_GRAY, H_LINE_WIDTH)
 
 

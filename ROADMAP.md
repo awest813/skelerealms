@@ -13,7 +13,7 @@ This is the combined roadmap and framework-status document for Skelerealms.
 - **Post-1.0 work:** Phase 12 complete - stability/correctness repairs, the
   genre-agnostic weapon framework, teardown cleanup, a documentation overhaul and
   full-framework mechanic hardening.
-- **Production baseline:** Windows, Godot 4.6.3, GUT 9.6.1. The release gate
+- **Target release profile:** Windows, Godot 4.7.2, GUT 9.6.1. The release gate
   runs import, repeated full suites, diagnostic checks and the original smoke
   test; see [production readiness](docs/architecture/production_readiness.md).
 - **Verification:** 806 framework tests / 5,290 assertions, including the
@@ -102,7 +102,21 @@ This is the combined roadmap and framework-status document for Skelerealms.
 
 ### Known incomplete systems
 
-- None
+- Game-scale outdoor integration, rendered performance budgets and the remaining
+  engine phases below.
+
+### Engine phases after 1.6
+
+| Phase | Current scope | Completion evidence |
+| --- | --- | --- |
+| Outdoor streaming and persistence | Burnside exercises terrain, foliage LOD, collision, navigation, entity death, consumed loot and quest saves. The 192-cell option adds a diagonal traversal stress case. | Run an authored exterior with imported terrain and physical vehicles. Verify unloaded state, navigation reconnection and save recovery from a fresh process. |
+| Performance budgets | The district verifier reports frame interval percentiles, draw calls, memory and mounted or cached cells. | Agree on target hardware and frame-time budgets. Profile authored terrain, NPC crowds and repeatable streaming spikes against those budgets. |
+| Ground combat and NPC coordination | Framework weapons and individual ranged decisions are present. Cover selection checks occlusion, a clear firing position and reachable streamed navigation. | Use the cover selector in a full squad encounter with repositioning, reload and recovery from an unloaded route. |
+| Reusable space systems | Ship state and fittings are reusable. Starlane Frontier owns flight, travel and hangar policy. | Build a second scenario from authored hull, sector, route and service resources. Verify failed travel rollback and save compatibility. |
+| Player UI and input | HUD, pause and example screen contracts exist. | Exercise remapping, controller focus, UI scaling and shared settings and save screens across ground and flight scenes. |
+| Content validation | Quest and dialogue editors supply local validation. | Run editor and CI checks across world, quest, spawn and localization references. |
+| Exploration and environment | Burnside saves cell discovery and a per-world waypoint with direction and distance. Time hooks supply an environment integration point. | Add navigation-based route guidance and verify restored weather effects. |
+| Shipping and save upgrades | Windows addon and example pack have release checks. | Launch standalone builds and verify older saves and settings on each chosen target. |
 
 ## Roadmap overview
 

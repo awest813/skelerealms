@@ -4,7 +4,38 @@ Skelerealms has a manifest-driven mod system that lets you add covens, quests, a
 
 ## Overview
 
-A **mod** is a folder containing a `ModManifest` resource (`.tres` or `.res`). At game start, `ModLoader` scans the directory configured by `skelerealms/mods_path` (default `res://mods`) and automatically applies every manifest it finds.
+A **mod** is a folder containing a `ModManifest` resource (`.tres` or `.res`). At game start, `ModLoader` discovers manifests under `skelerealms/mods_path` (default `res://mods`) and applies them in dependency order.
+
+## Export and install a content pack
+
+1. Save a `ModManifest` under `res://mods/<mod_id>/`. Use the same identifier
+   for **Mod ID** and the directory name. Keep the pack’s own Godot resources
+   and scenes inside that directory.
+2. Enter any required pack IDs in **Dependencies** and keep their source
+   manifests in the project while preparing the export.
+3. In **Content Browser**, select the manifest and click **Inspect & Export
+   Mod**. The review shows dependency order, records added or overridden, and
+   export blockers. The exporter bundles the manifest and its data-resource
+   dependencies from its own directory. References to base-game files and
+   declared dependencies are supplied by the game or installed packs.
+4. Export to a new `.pck` file. Install it and its required packs in the
+   game's `user://mods` directory. A project can override that location with
+   `skelerealms/mod_packs_path`.
+
+At game start, the loader mounts local PCK or ZIP packs without replacing
+paths already mounted. It loads prerequisite manifests first, sorts eligible
+mods by ID, and reports unavailable or cyclic dependencies. A later manifest
+can override an earlier quest, dialogue, or faction with the same record ID.
+`ModLoader.last_load_report` exposes the applied order and record history for
+the session, including packs loaded through `load_mod()`.
+
+## Viewing mods in game
+
+Connect your pause menu’s **Mods** button to `SKUIManager.open_mods()`. The
+built-in screen shows the applied load order, each pack’s dependencies, the
+override history and current provider for each record, and problems found
+while loading. Each tab can be filtered by text. The engine features demo
+opens the same screen with **O**.
 
 ## Creating a Mod Manifest
 
@@ -12,8 +43,9 @@ Create a `ModManifest` resource in your mod folder and fill in its properties:
 
 | Property | Type | Description |
 |---|---|---|
-| `mod_id` | `StringName` | Unique identifier — must not be empty. Duplicate IDs are silently skipped. |
-| `mod_name` | `String` | Human-readable name shown in debug output. |
+| `mod_id` | `StringName` | Unique, nonempty identifier. Duplicate IDs discovered during the same load are blocked. |
+| mod_name | String | Display name shown in the Mods screen and debug output. |
+| `dependencies` | `Array[StringName]` | IDs of packs that must load first. |
 | `covens` | `Array[Coven]` | New `Coven` resources to register with `CovenSystem`. |
 | `coven_opinion_overrides` | `Array[CovenOpinionOverride]` | Opinion deltas applied between existing and/or new covens. |
 | `quests` | `Array[QuestDefinition]` | New quest definitions registered with `QuestSystem`. |
@@ -76,6 +108,7 @@ ModLoader.load_mod(manifest)
 | Signal | Description |
 |---|---|
 | `mod_loaded(mod_id, mod_name)` | Emitted after a mod has been fully applied. |
+| `load_report_changed` | Emitted after a pack scan or a successful programmatic load. |
 
 ```gdscript
 ModLoader.mod_loaded.connect(func(id, name): print("Loaded mod: ", name))

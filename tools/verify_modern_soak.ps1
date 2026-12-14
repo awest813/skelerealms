@@ -1,5 +1,5 @@
 param(
-    [string]$GodotPath = '.local/godot-4.6.3/Godot_v4.6.3-stable_win64_console.exe',
+    [string]$GodotPath = '.local/godot-4.7.2/Godot_v4.7.2-stable_win64_console.exe',
     [ValidateRange(30, 86400)][int]$Seconds = 1800
 )
 $ErrorActionPreference = 'Stop'

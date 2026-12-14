@@ -103,7 +103,8 @@ func demote(coven:StringName) -> int:
 func _step(coven:StringName, step:int) -> int:
 	if not covens.has(coven):
 		return 0
-	var c:Coven = CovenSystem.get_coven(coven)
+	var system := _coven_system()
+	var c:Coven = system.get_coven(coven) if system else null
 	var rank:int = covens[coven]
 	var next := c.step_rank(rank, step) if c else maxi(rank + step, 1)
 	set_rank(coven, next)
@@ -111,8 +112,17 @@ func _step(coven:StringName, step:int) -> int:
 
 
 func _announce(coven:StringName, old_rank:int, new_rank:int) -> void:
-	if parent_entity:
-		CovenSystem.membership_changed.emit(StringName(parent_entity.name), coven, old_rank, new_rank)
+	var system := _coven_system()
+	if parent_entity and system:
+		system.membership_changed.emit(StringName(parent_entity.name), coven, old_rank, new_rank)
+
+
+## The CovenSystem autoload, looked up at run time: naming the autoload here
+## would make a script cycle with it (it creates CovensComponents), which
+## leaks both scripts at exit.
+static func _coven_system() -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null(^"CovenSystem") if tree and tree.root else null
 
 
 func save() -> Dictionary:

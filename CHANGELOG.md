@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Merged with the Godot 4.7.2 authoring tools
+
+- The **World** tab is the grid World Editor. The scene validator this branch
+  called the World Editor is now the **Scene Check** tab, added last in the
+  workspace.
+- Hitscan:
+  - Weapons with authored `projectile_offsets` fire one ray per offset around
+    a single spread roll.
+  - `pellets_per_shot` still rolls spread per pellet.
+  - Both paths trace the whole volley before applying damage, and both skip
+    trigger volumes and the shooter's own hurtboxes.
+- Perks: `Perk.definition_issues` holds the full validation (ranks, costs,
+  self-references, contradictions and effects). `PerkSystem.validate_perk`
+  calls it.
+- Items: `ItemComponent.move_to_inventory` drops the item when the target has
+  no inventory. It refuses a move when the target is out of item slots or
+  over its weight limit.
+- Fixed: script cycles that leaked scripts at exit on Godot 4.7:
+  - `PerkSystem` with `CombatAction`.
+  - `CovenSystem` with `CovensComponent`.
+- Fixed: `SKLTOnCondition` broke the editor's deep reload of loot scenes. It
+  now looks up autoloads at run time.
+- The dialogue preview context keeps test values with `set_test_value` and
+  implements the continuity-value API.
+
 ### World and instance loading
 
 - World loads report real progress. `SKSceneLoadTask` now uses the engine's
@@ -19,8 +44,8 @@
   world. It now moves the player at once.
 - Fixed: players ignored a door's arrival rotation (only NPCs used it).
   - `TeleportComponent.teleport` takes an optional facing.
-  - New `PuppetSpawnerComponent.set_puppet_rotation`, which turns FPS
-    puppets through `set_look`.
+  - New `PuppetSpawnerComponent.set_puppet_rotation`, an alias of
+    `set_arrival_rotation`.
   - New `PlayerComponent.arrived` signal.
 - `SKEntityManager`:
   - Fixed: a scene whose root is not an `SKEntity` caused a script error

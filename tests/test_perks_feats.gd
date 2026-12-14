@@ -455,3 +455,8 @@ func test_validate_new_fields() -> void:
 	good.id = &"good"
 	good.effects.assign([_fx("stat_mult", {"stat": &"damage_dealt", "multiplier": 1.1})])
 	assert_eq(PerkSystem.validate_perk(good), [])
+
+
+func test_ranged_action_constant_matches_combat_action() -> void:
+	assert_eq(PerkSystem._ACTION_RANGED, CombatAction.ActionType.RANGED,
+		"PerkSystem mirrors the enum without naming CombatAction (script cycle).")

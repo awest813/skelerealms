@@ -171,3 +171,18 @@ func _physics_process(delta: float) -> void:
 ## 7. World transitions
 
 `TeleportComponent.teleport(world, position)` moves the entity to another world and fires the `teleporting` signal. `PlayerComponent` listens for this and calls `WorldLoader.load_world()` + sets the puppet position. The existing `Door` world-object handles the handoff automatically for scene-transition doors.
+
+## AI hearing
+
+Add an `AudioEventEmitter` to the scene and attach `PerceptionEars` to each
+listener. Use matching `world_id` values when logical worlds share a viewport.
+For example, call `emit_noise_at(hit_position, 12.0, &"lure")` at a lure's
+landing point. Connect `noise_heard` to a reaction that uses the supplied
+world-space position. Last Light investigates that position while Aeternum
+uses gunshot events to wake dormant Husks.
+
+Hearing uses distance within one physics world. Attach listeners to streamed
+puppets so they leave the listener group when their cells unload. The game
+decides which events trigger a reaction, and owns any investigation state it
+needs to save. To make footsteps audible to AI, assign a `noise_emitter` to
+`SKFootstepPlayer` and set its walk, sprint, and crouch noise radii.

@@ -1,4 +1,4 @@
-[gd_scene load_steps=23 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://addons/skelerealms/scripts/entities/entity.gd" id="1"]
 [ext_resource type="Script" path="res://addons/skelerealms/scripts/components/npc_component.gd" id="2"]
@@ -23,6 +23,8 @@
 [ext_resource type="Script" path="res://addons/skelerealms/scripts/ai/Modules/default_interact_response.gd" id="21"]
 [ext_resource type="Script" path="res://addons/skelerealms/scripts/ai/Modules/default_damage_module.gd" id="22"]
 [ext_resource type="PackedScene" path="res://puppets/npc_puppet.tscn" id="23"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/components/companion_component.gd" id="24"]
+[ext_resource type="Script" path="res://addons/skelerealms/scripts/ai/Modules/companion_follow_module.gd" id="25"]
 
 [node name="guard" type="Node"]
 script = ExtResource("1")
@@ -47,6 +49,12 @@ script = ExtResource("21")
 
 [node name="DefaultDamageModule" type="Node" parent="NPCComponent"]
 script = ExtResource("22")
+
+[node name="CompanionFollow" type="Node" parent="NPCComponent"]
+script = ExtResource("25")
+
+[node name="CompanionComponent" type="Node" parent="."]
+script = ExtResource("24")
 
 [node name="InteractiveComponent" type="Node" parent="."]
 script = ExtResource("3")

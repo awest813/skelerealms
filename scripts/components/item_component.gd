@@ -174,10 +174,11 @@ func move_to_inventory(refID:StringName) -> bool:
 	var target := mgr.get_entity(refID)
 	var target_ic := target.get_component("InventoryComponent") as InventoryComponent if target else null
 	if not target_ic:
-		push_warning("ItemComponent: '%s' has no InventoryComponent; cannot move item '%s'." % [refID, parent_entity.name])
+		push_warning("ItemComponent: '%s' has no InventoryComponent; dropping item '%s' instead." % [refID, parent_entity.name])
+		drop()
 		return false
 	# A full destination refuses up front: the item stays put.
-	if not target_ic.can_carry_weight(weight):
+	if not target_ic.has_item_space() or not target_ic.can_carry_weight(weight):
 		return false
 
 	# Move between inventories through the source so quest-item rules,

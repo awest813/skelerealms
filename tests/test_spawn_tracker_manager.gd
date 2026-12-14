@@ -72,6 +72,34 @@ func test_load_data_clears_existing_entries_first() -> void:
 	assert_true(NPCSpawnPoint.spawn_tracker.has(5))
 
 
+func test_json_round_trip_preserves_streamed_and_legacy_keys() -> void:
+	var cell_key := "cell:" + JSON.stringify(["valley", ["id", "west"], "point", "camp_guard"])
+	var world_key := "world:" + JSON.stringify(["interior", "resident"])
+	NPCSpawnPoint.spawn_tracker[cell_key] = true
+	NPCSpawnPoint.spawn_tracker[world_key] = true
+	NPCSpawnPoint.spawn_tracker[42] = true
+	var saved:Dictionary = JSON.parse_string(JSON.stringify(_manager.save()))
+	saved.spawn_tracker["invalid"] = true
+	_manager.load_data(saved)
+	assert_eq(NPCSpawnPoint.spawn_tracker, {cell_key: true, world_key: true, 42: true})
+
+
+func test_standalone_point_adopts_its_existing_path_hash_when_given_a_name() -> void:
+	var point := NPCSpawnPoint.new()
+	point.name = &"OldPatrol"
+	point.mode = 2
+	add_child_autofree(point)
+	var path_key := point.generate_id()
+	NPCSpawnPoint.spawn_tracker[path_key] = true
+	point.persistence_id = &"patrol"
+	assert_true(point._has_spawned())
+	var key:Variant = point.get_persistence_key()
+	assert_false(NPCSpawnPoint.spawn_tracker.has(path_key))
+	assert_true(NPCSpawnPoint.spawn_tracker.has(key))
+	point.name = &"RenamedPatrol"
+	assert_eq(point.get_persistence_key(), key)
+
+
 func test_load_data_handles_missing_spawn_tracker_key() -> void:
 	NPCSpawnPoint.spawn_tracker[7] = true
 	_manager.load_data({})  # no "spawn_tracker" key

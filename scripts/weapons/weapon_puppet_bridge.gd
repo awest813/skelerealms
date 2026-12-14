@@ -112,11 +112,14 @@ func get_exclusions() -> Array[RID]:
 func resolve_shot(space_state: PhysicsDirectSpaceState3D) -> HitPipeline.HitResult:
 	if not is_instance_valid(controller):
 		return HitPipeline.HitResult.MISSED
+	var aim_node := muzzle if is_instance_valid(muzzle) else _get_shooter()
+	var up_hint := aim_node.global_basis.y if is_instance_valid(aim_node) else Vector3.UP
 	var result := controller.resolve_shot(
 		space_state,
 		get_muzzle_position(),
 		get_muzzle_direction(),
 		get_exclusions(),
+		up_hint,
 	)
 	shot_resolved.emit(result)
 	return result
